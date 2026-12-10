@@ -1,0 +1,809 @@
+import { FRAMES, getFrame, renderComposite, renderSingle, placeholderPhotos, CW, CH } from './frames.js';
+import { iconSVG, wordmarkSVG, lockupSVG } from './logo.js';
+import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
+import qrcode from './vendor/qrcode.mjs';
+
+// ---------- constants ----------
+const SHOTS = 4;
+const PHOTO_W = 960, PHOTO_H = 1200;       // each still photo (4:5)
+const BURST = 8, BURST_MS = 90;             // boomerang burst after each shot
+const BURST_W = 480, BURST_H = 600;
+const GIF_W = 480, GIF_H = 640, GIF_DELAY = 70;
+const PBKDF2_ITER = 150000;
+
+// ---------- tiny helpers ----------
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('pap.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { localStorage.setItem('pap.' + k, JSON.stringify(v)); },
+};
+
+let events = store.get('events', []);
+const settings = Object.assign(
+  { serverUrl: '', uploadKey: '', cameraId: '', mirror: true, sound: true, idleSeconds: 60 },
+  store.get('settings', {}),
+);
+const saveEvents = () => store.set('events', events);
+const saveSettings = () => store.set('settings', settings);
+
+let toastTimer;
+function toast(msg, ms = 2800) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+let current = 'lock';
+function show(name) {
+  $$('.screen').forEach((s) => s.classList.toggle('active', s.id === 's-' + name));
+  current = name;
+  document.body.dataset.screen = name;
+  booth.lastActivity = Date.now();
+}
+
+function mountLogos() {
+  $$('[data-logo]').forEach((el) => {
+    const k = el.dataset.logo;
+    el.innerHTML = k === 'icon' ? iconSVG()
+      : k === 'word-white' ? wordmarkSVG('#fff')
+        : k === 'lockup-dark' ? lockupSVG('dark') : lockupSVG('light');
+  });
+}
+
+// ---------- admin password ----------
+const b64 = {
+  enc: (u8) => btoa(String.fromCharCode(...u8)),
+  dec: (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)),
+};
+
+async function derive(pw, salt, iter) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, key, 256);
+  return b64.enc(new Uint8Array(bits));
+}
+
+async function setPassword(pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  store.set('admin', { salt: b64.enc(salt), iter: PBKDF2_ITER, hash: await derive(pw, salt, PBKDF2_ITER) });
+}
+
+const throttle = { fails: 0, until: 0 };
+async function checkPassword(pw) {
+  const rec = store.get('admin', null);
+  if (!rec) return false;
+  if (Date.now() < throttle.until) {
+    throw new Error(`Too many tries. Wait ${Math.ceil((throttle.until - Date.now()) / 1000)} s.`);
+  }
+  const h = await derive(pw, b64.dec(rec.salt), rec.iter);
+  let diff = h.length ^ rec.hash.length;
+  for (let i = 0; i < Math.min(h.length, rec.hash.length); i++) diff |= h.charCodeAt(i) ^ rec.hash.charCodeAt(i);
+  if (diff === 0) { throttle.fails = 0; return true; }
+  throttle.fails++;
+  if (throttle.fails >= 5) { throttle.until = Date.now() + 30000; throttle.fails = 0; }
+  return false;
+}
+
+function showLock() {
+  const setup = !store.get('admin', null);
+  $('#lock-title').textContent = setup ? 'Create your admin password' : 'Admin access';
+  $('#lock-sub').textContent = setup
+    ? 'First time here. Choose a password only you know. You will need it to open the app and to leave the booth.'
+    : 'Enter the admin password to continue.';
+  $('#lock-pw2').hidden = !setup;
+  $('#lock-pw2').required = setup;
+  $('#lock-btn').textContent = setup ? 'Create password' : 'Unlock';
+  $('#lock-pw').value = '';
+  $('#lock-pw2').value = '';
+  $('#lock-err').textContent = '';
+  show('lock');
+  setTimeout(() => $('#lock-pw').focus(), 60);
+}
+
+$('#lock-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#lock-err');
+  err.textContent = '';
+  if (!window.crypto?.subtle) {
+    err.textContent = 'Open the app over HTTPS to use the admin password.';
+    return;
+  }
+  const pw = $('#lock-pw').value;
+  const setup = !store.get('admin', null);
+  if (setup) {
+    if (pw.length < 6) { err.textContent = 'Use at least 6 characters.'; return; }
+    if (pw !== $('#lock-pw2').value) { err.textContent = 'The passwords don’t match.'; return; }
+    await setPassword(pw);
+    toast('Admin password created');
+    showAdmin();
+    return;
+  }
+  try {
+    if (await checkPassword(pw)) showAdmin();
+    else { err.textContent = 'Wrong password.'; $('#lock-pw').select(); }
+  } catch (ex) { err.textContent = ex.message; }
+});
+
+// ---------- admin: events ----------
+function newEvent() {
+  const d = new Date();
+  return {
+    id: uid(),
+    name: '',
+    title: 'Pick a Pic',
+    subtitle: `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}.${d.getFullYear()}`,
+    delay: 3,
+    frameId: 'noir',
+    showLogo: true,
+  };
+}
+
+function drawPreview(canvas, ev, photos = placeholderPhotos()) {
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(canvas.width / CW, 0, 0, canvas.height / CH, 0, 0);
+  renderComposite(ctx, photos, getFrame(ev.frameId), ev);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+function showAdmin() {
+  const list = $('#event-list');
+  list.innerHTML = '';
+  if (!events.length) {
+    list.innerHTML = '<div class="empty"><p><strong>No events yet</strong></p><p class="muted">Create an event to choose a frame and your custom text.</p></div>';
+  }
+  const activeId = store.get('activeEventId', null);
+  for (const ev of events) {
+    const card = document.createElement('article');
+    card.className = 'event-card';
+    const c = document.createElement('canvas');
+    c.width = 240; c.height = 320;
+    drawPreview(c, ev);
+    card.innerHTML = `<div class="ev-body"><h3></h3><p class="muted"></p>
+      <div class="tags"><span class="t-frame"></span><span class="t-delay"></span></div>
+      <div class="ev-actions">
+        <button class="btn btn-yellow" data-act="start">Start booth</button>
+        <button class="btn btn-ghost" data-act="edit">Edit</button>
+        <button class="btn btn-ghost danger" data-act="del">Delete</button>
+      </div></div>`;
+    card.prepend(c);
+    $('h3', card).textContent = ev.name || ev.title || 'Untitled event';
+    $('p', card).textContent = [ev.title, ev.subtitle].filter(Boolean).join(' · ') || '—';
+    $('.t-frame', card).textContent = getFrame(ev.frameId).name;
+    $('.t-delay', card).textContent = `${ev.delay}s between shots`;
+    if (ev.id === activeId) {
+      const s = document.createElement('span');
+      s.className = 'active';
+      s.textContent = 'Last used';
+      $('.tags', card).prepend(s);
+    }
+    card.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'start') startBooth(ev);
+      if (act === 'edit') openEditor(ev);
+      if (act === 'del' && confirm(`Delete “${ev.name || ev.title}”?`)) {
+        events = events.filter((x) => x.id !== ev.id);
+        saveEvents();
+        showAdmin();
+      }
+    });
+    list.append(card);
+  }
+  show('admin');
+}
+
+$('#btn-new-event').onclick = () => openEditor(null);
+$('#btn-lock').onclick = showLock;
+$('#btn-settings').onclick = showSettings;
+
+// ---------- admin: editor ----------
+let draft = null;
+let previewQueued = false;
+
+function openEditor(ev) {
+  draft = ev ? { ...ev } : newEvent();
+  $('#ed-heading').textContent = ev ? 'Edit event' : 'New event';
+  $('#ed-name').value = draft.name;
+  $('#ed-title').value = draft.title;
+  $('#ed-subtitle').value = draft.subtitle;
+  $('#ed-logo').checked = draft.showLogo;
+  setDelayButtons();
+  buildFramePicker();
+  show('editor');
+  $('#s-editor').scrollTop = 0;
+  queuePreview();
+}
+
+function setDelayButtons() {
+  $$('#ed-delay button').forEach((b) => b.classList.toggle('on', +b.dataset.v === draft.delay));
+}
+
+function buildFramePicker() {
+  const wrap = $('#ed-frames');
+  wrap.innerHTML = '';
+  for (const f of FRAMES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'frame-opt';
+    b.dataset.id = f.id;
+    const c = document.createElement('canvas');
+    c.width = 180; c.height = 240;
+    const label = document.createElement('span');
+    label.textContent = f.name;
+    b.append(c, label);
+    b.onclick = () => { draft.frameId = f.id; queuePreview(); };
+    wrap.append(b);
+  }
+}
+
+function queuePreview() {
+  if (previewQueued) return;
+  previewQueued = true;
+  requestAnimationFrame(() => {
+    previewQueued = false;
+    drawPreview($('#ed-canvas'), draft);
+    $$('#ed-frames .frame-opt').forEach((b) => {
+      b.classList.toggle('on', b.dataset.id === draft.frameId);
+      drawPreview($('canvas', b), { ...draft, frameId: b.dataset.id });
+    });
+    $('#ed-frame-name').textContent = '· ' + getFrame(draft.frameId).name;
+  });
+}
+
+for (const [id, key] of [['#ed-name', 'name'], ['#ed-title', 'title'], ['#ed-subtitle', 'subtitle']]) {
+  $(id).addEventListener('input', (e) => { draft[key] = e.target.value; if (key !== 'name') queuePreview(); });
+}
+$('#ed-logo').addEventListener('change', (e) => { draft.showLogo = e.target.checked; queuePreview(); });
+$('#ed-delay').addEventListener('click', (e) => {
+  const v = e.target.closest('button')?.dataset.v;
+  if (v) { draft.delay = +v; setDelayButtons(); }
+});
+
+function saveDraft() {
+  draft.name = draft.name.trim();
+  draft.title = draft.title.trim();
+  draft.subtitle = draft.subtitle.trim();
+  const i = events.findIndex((x) => x.id === draft.id);
+  if (i >= 0) events[i] = { ...draft }; else events.unshift({ ...draft });
+  saveEvents();
+  return events.find((x) => x.id === draft.id);
+}
+
+$('#ed-save').onclick = () => { saveDraft(); toast('Event saved'); showAdmin(); };
+$('#ed-back').onclick = showAdmin;
+$('#ed-start').onclick = () => startBooth(saveDraft());
+
+// ---------- admin: settings ----------
+async function showSettings() {
+  $('#st-server').value = settings.serverUrl;
+  $('#st-key').value = settings.uploadKey;
+  $('#st-mirror').checked = settings.mirror;
+  $('#st-sound').checked = settings.sound;
+  $('#st-idle').value = settings.idleSeconds;
+  $('#st-test-out').textContent = '';
+  $('#st-pw-msg').textContent = '';
+  show('settings');
+  await listCameras();
+}
+
+async function listCameras() {
+  const sel = $('#st-camera');
+  try {
+    let devices = await navigator.mediaDevices.enumerateDevices();
+    // Labels are only visible after camera permission was granted once.
+    if (devices.some((d) => d.kind === 'videoinput' && !d.label)) {
+      const s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      s.getTracks().forEach((t) => t.stop());
+      devices = await navigator.mediaDevices.enumerateDevices();
+    }
+    sel.innerHTML = '<option value="">Front camera (default)</option>';
+    devices.filter((d) => d.kind === 'videoinput').forEach((d, i) => {
+      const o = document.createElement('option');
+      o.value = d.deviceId;
+      o.textContent = d.label || `Camera ${i + 1}`;
+      sel.append(o);
+    });
+    sel.value = settings.cameraId;
+    if (sel.value !== settings.cameraId) sel.value = '';
+  } catch { /* camera unavailable: keep default option */ }
+}
+
+$('#st-back').onclick = showAdmin;
+$('#st-server').addEventListener('change', (e) => { settings.serverUrl = e.target.value.trim().replace(/\/+$/, ''); saveSettings(); });
+$('#st-key').addEventListener('change', (e) => { settings.uploadKey = e.target.value.trim(); saveSettings(); });
+$('#st-camera').addEventListener('change', (e) => { settings.cameraId = e.target.value; saveSettings(); });
+$('#st-mirror').addEventListener('change', (e) => { settings.mirror = e.target.checked; saveSettings(); });
+$('#st-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); });
+$('#st-idle').addEventListener('change', (e) => {
+  settings.idleSeconds = Math.min(600, Math.max(20, +e.target.value || 60));
+  e.target.value = settings.idleSeconds;
+  saveSettings();
+});
+
+$('#st-test').onclick = async () => {
+  const out = $('#st-test-out');
+  out.className = 'muted';
+  out.textContent = 'Testing…';
+  try {
+    const r = await fetch(serverBase() + '/api/health', { headers: keyHeader(), cache: 'no-store' });
+    const j = await r.json();
+    if (!j.ok) throw new Error();
+    if (j.keyRequired && !j.keyValid) { out.className = 'err'; out.textContent = 'Connected, but the upload key is wrong.'; return; }
+    out.className = 'ok';
+    out.textContent = '✓ Connected. QR codes will work.';
+  } catch {
+    out.className = 'err';
+    out.textContent = 'Could not reach the server.';
+  }
+};
+
+$('#st-pw-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('#st-pw-msg');
+  msg.className = 'err';
+  const cur = $('#st-pw-cur').value, n1 = $('#st-pw-new').value, n2 = $('#st-pw-new2').value;
+  try {
+    if (!(await checkPassword(cur))) { msg.textContent = 'Current password is wrong.'; return; }
+  } catch (ex) { msg.textContent = ex.message; return; }
+  if (n1.length < 6) { msg.textContent = 'Use at least 6 characters.'; return; }
+  if (n1 !== n2) { msg.textContent = 'The new passwords don’t match.'; return; }
+  await setPassword(n1);
+  e.target.reset();
+  msg.className = 'ok';
+  msg.textContent = '✓ Password changed.';
+});
+
+// ---------- sound ----------
+const audio = {
+  ctx: null,
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    this.ctx?.resume?.();
+  },
+  beep(freq = 660) {
+    const c = this.ctx;
+    if (!c || !settings.sound) return;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine';
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.25, c.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.18);
+    o.connect(g).connect(c.destination);
+    o.start();
+    o.stop(c.currentTime + 0.2);
+  },
+  shutter() {
+    const c = this.ctx;
+    if (!c || !settings.sound) return;
+    const len = Math.floor(c.sampleRate * 0.14);
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    const src = c.createBufferSource();
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 2400;
+    const g = c.createGain();
+    g.gain.value = 0.7;
+    src.buffer = buf;
+    src.connect(f).connect(g).connect(c.destination);
+    src.start();
+  },
+};
+
+// ---------- booth ----------
+class Cancelled extends Error {}
+
+const booth = {
+  ev: null, stream: null, wakeLock: null, token: 0,
+  photos: [], bursts: [], format: null, blob: null, objUrl: null,
+  lastActivity: Date.now(),
+};
+
+async function startCamera() {
+  stopCamera();
+  const base = { width: { ideal: 1920 }, height: { ideal: 1440 } };
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: settings.cameraId ? { ...base, deviceId: { exact: settings.cameraId } } : { ...base, facingMode: 'user' },
+    });
+  } catch (e) {
+    if (!settings.cameraId) throw e;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...base, facingMode: 'user' } });
+  }
+  booth.stream = stream;
+  for (const v of [$('#cam'), $('#att-video')]) {
+    v.srcObject = stream;
+    v.play().catch(() => {});
+  }
+}
+
+function stopCamera() {
+  booth.stream?.getTracks().forEach((t) => t.stop());
+  booth.stream = null;
+  for (const v of [$('#cam'), $('#att-video')]) v.srcObject = null;
+}
+
+async function requestWakeLock() {
+  try {
+    booth.wakeLock = await navigator.wakeLock?.request('screen');
+  } catch { /* not supported */ }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && document.body.classList.contains('booth')) {
+    requestWakeLock();
+    if (!booth.stream || booth.stream.getVideoTracks().every((t) => t.readyState === 'ended')) startCamera().catch(() => {});
+  }
+});
+
+async function startBooth(ev) {
+  if (!ev) return;
+  booth.ev = ev;
+  store.set('activeEventId', ev.id);
+  try {
+    await startCamera();
+  } catch (e) {
+    toast('Camera not available. Allow camera access for this app and try again.', 5000);
+    return;
+  }
+  document.body.classList.add('booth');
+  document.body.classList.toggle('mirror', settings.mirror);
+  requestWakeLock();
+  const el = document.documentElement;
+  try { (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {}); } catch { /* ignore */ }
+  showAttract();
+}
+
+function exitBooth() {
+  booth.token++;
+  stopCamera();
+  booth.wakeLock?.release?.().catch(() => {});
+  booth.wakeLock = null;
+  document.body.classList.remove('booth', 'mirror');
+  try { if (document.fullscreenElement) document.exitFullscreen(); } catch { /* ignore */ }
+  clearResult();
+  showAdmin();
+}
+
+function showAttract() {
+  booth.token++;
+  clearResult();
+  const ev = booth.ev;
+  $('#att-title').textContent = ev.title || '';
+  $('#att-sub').textContent = ev.subtitle || '';
+  $('#att-delay').textContent = ev.delay;
+  show('attract');
+}
+
+function clearResult() {
+  if (booth.objUrl) URL.revokeObjectURL(booth.objUrl);
+  booth.objUrl = null;
+  booth.blob = null;
+  booth.format = null;
+  booth.photos = [];
+  booth.bursts = [];
+}
+
+$('#att-start').onclick = () => { audio.unlock(); runSession(); };
+
+function resetShots() {
+  $$('#shots .shot').forEach((s, i) => {
+    s.className = 'shot';
+    s.innerHTML = `<span>${i + 1}</span>`;
+  });
+}
+
+function markShot(i) {
+  $$('#shots .shot').forEach((s, k) => s.classList.toggle('now', k === i));
+}
+
+function setShotThumb(i, photo) {
+  const s = $$('#shots .shot')[i];
+  const c = document.createElement('canvas');
+  c.width = 160; c.height = 200;
+  c.getContext('2d').drawImage(photo, 0, 0, 160, 200);
+  s.classList.remove('now');
+  s.classList.add('done');
+  s.innerHTML = '';
+  s.append(c);
+}
+
+function capMsg(text) {
+  const el = $('#cap-msg');
+  el.innerHTML = '';
+  if (text) {
+    const s = document.createElement('span');
+    s.textContent = text;
+    el.append(s);
+  }
+}
+
+async function waitVideo(check) {
+  const v = $('#cam');
+  for (let i = 0; i < 100 && !v.videoWidth; i++) { check(); await sleep(50); }
+  if (!v.videoWidth) throw new Error('Camera is not ready');
+}
+
+async function countdown(n, check) {
+  const el = $('#countdown');
+  for (let s = n; s > 0; s--) {
+    check();
+    el.textContent = s;
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    el.classList.add('pop');
+    audio.beep(s === 1 ? 880 : 660);
+    await sleep(1000);
+  }
+  el.textContent = '';
+  check();
+}
+
+function grabFrame(w, h) {
+  const v = $('#cam');
+  const vw = v.videoWidth, vh = v.videoHeight;
+  const target = w / h;
+  let sw = vw, sh = vh;
+  if (vw / vh > target) sw = vh * target; else sh = vw / target;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  if (settings.mirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
+  return c;
+}
+
+function flash() {
+  const f = $('#flash');
+  f.classList.remove('go');
+  void f.offsetWidth;
+  f.classList.add('go');
+}
+
+async function runSession() {
+  const token = ++booth.token;
+  const check = () => { if (token !== booth.token) throw new Cancelled(); };
+  clearResult();
+  resetShots();
+  capMsg('');
+  $('#countdown').textContent = '';
+  show('capture');
+  const delay = booth.ev.delay || 3;
+  try {
+    await waitVideo(check);
+    for (let i = 0; i < SHOTS; i++) {
+      markShot(i);
+      capMsg(i === 0 ? 'Get ready!' : i === SHOTS - 1 ? 'Last one!' : 'Strike a new pose!');
+      await countdown(delay, check);
+      capMsg('');
+      const photo = grabFrame(PHOTO_W, PHOTO_H);
+      flash();
+      audio.shutter();
+      booth.photos.push(photo);
+      setShotThumb(i, photo);
+      // short burst for the boomerang GIF
+      const burst = [grabFrame(BURST_W, BURST_H)];
+      for (let f = 1; f < BURST; f++) {
+        await sleep(BURST_MS);
+        check();
+        burst.push(grabFrame(BURST_W, BURST_H));
+      }
+      booth.bursts.push(burst);
+      await sleep(400);
+      check();
+    }
+    showReview();
+  } catch (e) {
+    if (e instanceof Cancelled) return;
+    console.error(e);
+    toast('Oops, something went wrong. Please try again.');
+    showAttract();
+  }
+}
+
+// ---------- review / choose ----------
+function showReview() {
+  const c = $('#rv-canvas');
+  renderComposite(c.getContext('2d'), booth.photos, getFrame(booth.ev.frameId), booth.ev);
+  show('review');
+}
+
+$('#rv-retake').onclick = () => runSession();
+$('#ap-retake').onclick = () => runSession();
+$('#ap-back').onclick = () => { booth.token++; show('review'); };
+$('#rv-photo').onclick = () => choose('photo');
+$('#rv-gif').onclick = () => choose('gif');
+
+async function choose(format) {
+  const token = ++booth.token;
+  if (booth.objUrl) URL.revokeObjectURL(booth.objUrl);
+  booth.objUrl = null;
+  booth.blob = null;
+  booth.format = format;
+  const img = $('#ap-img');
+  img.removeAttribute('src');
+  $('#ap-ok').disabled = true;
+  $('#ap-busy').hidden = format !== 'gif';
+  $('#ap-bar').style.width = '0%';
+  show('approve');
+  try {
+    const blob = format === 'photo'
+      ? await new Promise((res) => $('#rv-canvas').toBlob(res, 'image/jpeg', 0.92))
+      : await buildBoomerang((p) => { $('#ap-bar').style.width = Math.round(p * 100) + '%'; }, token);
+    if (token !== booth.token) return;
+    booth.blob = blob;
+    booth.objUrl = URL.createObjectURL(blob);
+    img.src = booth.objUrl;
+    $('#ap-busy').hidden = true;
+    $('#ap-ok').disabled = false;
+  } catch (e) {
+    if (e instanceof Cancelled) return;
+    console.error(e);
+    toast('Could not create that. Try the other format.');
+    show('review');
+  }
+}
+
+async function buildBoomerang(onProgress, token) {
+  const frame = getFrame(booth.ev.frameId);
+  const c = document.createElement('canvas');
+  c.width = GIF_W; c.height = GIF_H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const total = booth.bursts.reduce((n, b) => n + b.length, 0);
+  let done = 0;
+  const encoded = [];
+  for (const burst of booth.bursts) {
+    const frames = [];
+    for (const img of burst) {
+      if (token !== booth.token) throw new Cancelled();
+      ctx.setTransform(GIF_W / CW, 0, 0, GIF_H / CH, 0, 0);
+      renderSingle(ctx, img, frame, booth.ev);
+      const { data } = ctx.getImageData(0, 0, GIF_W, GIF_H);
+      const palette = quantize(data, 256);
+      frames.push({ index: applyPalette(data, palette), palette });
+      onProgress((++done / total) * 0.95);
+      await sleep(0);
+    }
+    encoded.push(frames);
+  }
+  const gif = GIFEncoder();
+  for (const frames of encoded) {
+    // forward, then backward: the boomerang
+    const seq = [...frames, ...frames.slice(1, -1).reverse()];
+    for (const f of seq) gif.writeFrame(f.index, GIF_W, GIF_H, { palette: f.palette, delay: GIF_DELAY });
+  }
+  gif.finish();
+  onProgress(1);
+  return new Blob([gif.bytes()], { type: 'image/gif' });
+}
+
+// ---------- deliver ----------
+function serverBase() {
+  return (settings.serverUrl || location.origin).replace(/\/+$/, '');
+}
+
+function keyHeader() {
+  return settings.uploadKey ? { 'X-Upload-Key': settings.uploadKey } : {};
+}
+
+async function uploadBlob(blob) {
+  const r = await fetch(serverBase() + '/api/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': blob.type, ...keyHeader() },
+    body: blob,
+  });
+  if (!r.ok) throw new Error('Upload failed: ' + r.status);
+  return r.json();
+}
+
+function drawQR(canvas, text) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const ctx = canvas.getContext('2d');
+  const size = canvas.width;
+  const cell = Math.floor(size / (n + 2));
+  const off = Math.floor((size - cell * n) / 2);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#0B0B0B';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
+  }
+}
+
+$('#ap-ok').onclick = async () => {
+  if (!booth.blob) return;
+  const token = ++booth.token;
+  const qr = $('#dl-qr');
+  qr.getContext('2d').clearRect(0, 0, qr.width, qr.height);
+  const status = $('#dl-qr-status');
+  status.textContent = 'Creating your QR code…';
+  $('#dl-img').src = booth.objUrl;
+  show('deliver');
+  try {
+    const { url } = await uploadBlob(booth.blob);
+    if (token !== booth.token) return;
+    drawQR(qr, url);
+    status.textContent = '';
+  } catch (e) {
+    console.error(e);
+    if (token !== booth.token) return;
+    status.textContent = 'QR code isn’t available right now. Use AirDrop / Share instead.';
+  }
+};
+
+$('#dl-share').onclick = async () => {
+  if (!booth.blob) return;
+  const ext = booth.format === 'gif' ? 'gif' : 'jpg';
+  const name = `pick-a-pic-${(booth.ev.title || 'photo').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'photo'}.${ext}`;
+  const file = new File([booth.blob], name, { type: booth.blob.type });
+  try {
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file] });
+    } else {
+      toast('Sharing isn’t supported on this device.');
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') toast('Could not open sharing.');
+  }
+};
+
+$('#dl-done').onclick = showAttract;
+
+// ---------- idle timeout ----------
+['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, () => { booth.lastActivity = Date.now(); }, true));
+setInterval(() => {
+  if (!document.body.classList.contains('booth')) return;
+  if (!['review', 'approve', 'deliver'].includes(current)) return;
+  if ($('#pw-dialog').open) return;
+  if (Date.now() - booth.lastActivity > settings.idleSeconds * 1000) showAttract();
+}, 1000);
+
+// ---------- hidden exit: hold top-left corner for 2 s ----------
+const hot = $('#exit-hot');
+let holdTimer = null;
+const endHold = () => { clearTimeout(holdTimer); holdTimer = null; hot.classList.remove('holding'); };
+hot.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  hot.classList.add('holding');
+  holdTimer = setTimeout(() => { endHold(); openExitDialog(); }, 2000);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => hot.addEventListener(t, endHold));
+
+function openExitDialog() {
+  const d = $('#pw-dialog');
+  $('#pw-input').value = '';
+  $('#pw-err').textContent = '';
+  d.showModal();
+  setTimeout(() => $('#pw-input').focus(), 60);
+}
+
+$('#pw-cancel').onclick = () => $('#pw-dialog').close();
+$('#pw-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    if (await checkPassword($('#pw-input').value)) {
+      $('#pw-dialog').close();
+      exitBooth();
+    } else {
+      $('#pw-err').textContent = 'Wrong password.';
+    }
+  } catch (ex) { $('#pw-err').textContent = ex.message; }
+});
+
+// ---------- start ----------
+mountLogos();
+showLock();

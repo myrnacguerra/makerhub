@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Pick a Pic</title>
+  <meta name="theme-color" content="#0B0B0B">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Pick a Pic">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="icon" href="assets/logo-icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-screen="lock">
+
+  <!-- ================= ADMIN LOCK ================= -->
+  <section id="s-lock" class="screen center active">
+    <div class="lock-card">
+      <div class="lock-icon" data-logo="icon"></div>
+      <div class="lock-word" data-logo="word-white"></div>
+      <h2 id="lock-title">Admin access</h2>
+      <p id="lock-sub" class="muted"></p>
+      <form id="lock-form" autocomplete="off">
+        <input type="password" id="lock-pw" placeholder="Admin password" required>
+        <input type="password" id="lock-pw2" placeholder="Confirm password" hidden>
+        <p id="lock-err" class="err" role="alert"></p>
+        <button id="lock-btn" class="btn btn-yellow btn-block" type="submit">Unlock</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ================= ADMIN: EVENTS ================= -->
+  <section id="s-admin" class="screen admin">
+    <header class="topbar">
+      <div class="top-logo" data-logo="lockup-dark"></div>
+      <nav>
+        <button id="btn-settings" class="btn btn-ghost">Settings</button>
+        <button id="btn-lock" class="btn btn-ghost">Lock</button>
+      </nav>
+    </header>
+    <main class="admin-main">
+      <div class="row-between">
+        <h1>Events</h1>
+        <button id="btn-new-event" class="btn btn-yellow">+ New event</button>
+      </div>
+      <div id="event-list" class="event-grid"></div>
+    </main>
+  </section>
+
+  <!-- ================= ADMIN: EVENT EDITOR ================= -->
+  <section id="s-editor" class="screen admin">
+    <header class="topbar">
+      <button id="ed-back" class="btn btn-ghost">← Events</button>
+      <h2 id="ed-heading">New event</h2>
+      <button id="ed-save" class="btn btn-yellow">Save</button>
+    </header>
+    <main class="editor">
+      <form id="ed-form" class="ed-form" onsubmit="return false">
+        <label>Event name <small>(only you see this)</small>
+          <input id="ed-name" maxlength="60" placeholder="e.g. Sofia's Quinceañera">
+        </label>
+        <label>Frame title
+          <input id="ed-title" maxlength="40" placeholder="e.g. Sofia's 15">
+        </label>
+        <label>Second line
+          <input id="ed-subtitle" maxlength="50" placeholder="e.g. 12.10.2026 · #Sofia15">
+        </label>
+        <div class="field">
+          <span>Time between shots</span>
+          <div class="seg" id="ed-delay">
+            <button type="button" data-v="3">3 seconds</button>
+            <button type="button" data-v="5">5 seconds</button>
+          </div>
+        </div>
+        <label class="check-row"><input type="checkbox" id="ed-logo"> Show the Pick a Pic logo on the frame</label>
+        <div class="field">
+          <span>Frame <small id="ed-frame-name"></small></span>
+          <div id="ed-frames" class="frame-picker"></div>
+        </div>
+      </form>
+      <div class="ed-preview">
+        <canvas id="ed-canvas" width="1200" height="1600"></canvas>
+        <button id="ed-start" class="btn btn-yellow btn-block">Save &amp; start booth</button>
+      </div>
+    </main>
+  </section>
+
+  <!-- ================= ADMIN: SETTINGS ================= -->
+  <section id="s-settings" class="screen admin">
+    <header class="topbar">
+      <button id="st-back" class="btn btn-ghost">← Events</button>
+      <h2>Settings</h2>
+      <span></span>
+    </header>
+    <main class="settings">
+      <div class="card">
+        <h3>QR code sharing server</h3>
+        <p class="muted">Photos are uploaded here so guests can scan a QR code to download them. Leave the address empty if this app is opened from the Pick a Pic server itself.</p>
+        <label>Server address<input id="st-server" type="url" placeholder="https://your-pick-a-pic-server.com" autocapitalize="off"></label>
+        <label>Upload key<input id="st-key" type="password" placeholder="Only if your server uses UPLOAD_KEY" autocomplete="off"></label>
+        <div class="row"><button id="st-test" class="btn btn-ghost">Test connection</button><span id="st-test-out" class="muted"></span></div>
+      </div>
+      <div class="card">
+        <h3>Camera</h3>
+        <label>Camera<select id="st-camera"><option value="">Front camera (default)</option></select></label>
+        <label class="check-row"><input type="checkbox" id="st-mirror"> Mirror photos (like a selfie)</label>
+        <label class="check-row"><input type="checkbox" id="st-sound"> Countdown beeps and shutter sound</label>
+      </div>
+      <div class="card">
+        <h3>Booth</h3>
+        <label>Return to start screen after (seconds without a touch)
+          <input id="st-idle" type="number" min="20" max="600" step="10">
+        </label>
+        <p class="muted">To leave the booth, press and hold the top-left corner of the screen for 2 seconds, then enter the admin password.</p>
+      </div>
+      <div class="card">
+        <h3>Change admin password</h3>
+        <form id="st-pw-form" autocomplete="off">
+          <input type="password" id="st-pw-cur" placeholder="Current password" required>
+          <input type="password" id="st-pw-new" placeholder="New password (6+ characters)" required>
+          <input type="password" id="st-pw-new2" placeholder="Confirm new password" required>
+          <p id="st-pw-msg" class="err"></p>
+          <button class="btn btn-yellow" type="submit">Change password</button>
+        </form>
+      </div>
+    </main>
+  </section>
+
+  <!-- ================= GUEST: START ================= -->
+  <section id="s-attract" class="screen guest">
+    <video id="att-video" class="cam-video" playsinline muted autoplay></video>
+    <div class="attract-shade"></div>
+    <div class="attract-inner">
+      <div class="attract-icon" data-logo="icon"></div>
+      <div class="attract-word" data-logo="word-white"></div>
+      <h1 id="att-title"></h1>
+      <p id="att-sub" class="att-sub"></p>
+      <button id="att-start" class="btn btn-yellow btn-huge">Tap to start</button>
+      <p class="muted">4 photos · <span id="att-delay">3</span> seconds between shots</p>
+    </div>
+  </section>
+
+  <!-- ================= GUEST: CAPTURE ================= -->
+  <section id="s-capture" class="screen guest">
+    <div class="capture-layout">
+      <div class="cam-wrap">
+        <video id="cam" class="cam-video" playsinline muted autoplay></video>
+        <div id="cap-msg" class="cap-msg"></div>
+        <div id="countdown" class="countdown"></div>
+        <div id="flash" class="flash"></div>
+      </div>
+      <div class="shots" id="shots">
+        <div class="shot"><span>1</span></div>
+        <div class="shot"><span>2</span></div>
+        <div class="shot"><span>3</span></div>
+        <div class="shot"><span>4</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GUEST: REVIEW + CHOOSE FORMAT ================= -->
+  <section id="s-review" class="screen guest">
+    <div class="result-layout">
+      <div class="out-wrap"><canvas id="rv-canvas" width="1200" height="1600"></canvas></div>
+      <div class="result-side">
+        <h2>Looking good!</h2>
+        <p class="lead">How do you want it?</p>
+        <button id="rv-photo" class="choice">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="6" width="16" height="16" rx="3"/><rect x="26" y="6" width="16" height="16" rx="3"/><rect x="6" y="26" width="16" height="16" rx="3"/><rect x="26" y="26" width="16" height="16" rx="3"/></svg>
+          <span><strong>Photo</strong><small>4-picture grid</small></span>
+        </button>
+        <button id="rv-gif" class="choice">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path class="line" d="M14 16c-5 0-8 4-8 8s3 8 8 8c8 0 12-16 20-16 5 0 8 4 8 8s-3 8-8 8c-8 0-12-16-20-16z"/></svg>
+          <span><strong>Boomerang GIF</strong><small>Moves forward &amp; back</small></span>
+        </button>
+        <button id="rv-retake" class="btn btn-ghost">↺ Retake</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GUEST: APPROVE ================= -->
+  <section id="s-approve" class="screen guest">
+    <div class="result-layout">
+      <div class="out-wrap">
+        <img id="ap-img" alt="Your photo">
+        <div id="ap-busy" class="busy" hidden>
+          <p>Making your boomerang…</p>
+          <div class="bar"><i id="ap-bar"></i></div>
+        </div>
+      </div>
+      <div class="result-side">
+        <h2>Love it?</h2>
+        <p class="lead">Approve it to get your QR code.</p>
+        <button id="ap-ok" class="btn btn-yellow btn-big">Approve ✓</button>
+        <button id="ap-back" class="btn btn-ghost">Change format</button>
+        <button id="ap-retake" class="btn btn-ghost">↺ Retake</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GUEST: DELIVER ================= -->
+  <section id="s-deliver" class="screen guest">
+    <div class="result-layout">
+      <div class="out-wrap"><img id="dl-img" alt="Your photo"></div>
+      <div class="result-side">
+        <h2>Take it home</h2>
+        <div class="qr-box">
+          <canvas id="dl-qr" width="480" height="480"></canvas>
+          <div id="dl-qr-status" class="qr-status"></div>
+        </div>
+        <p class="lead">Scan with your phone camera</p>
+        <button id="dl-share" class="btn btn-white">AirDrop / Share</button>
+        <button id="dl-done" class="btn btn-yellow">Done</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="exit-hot" aria-hidden="true"><i></i></div>
+
+  <dialog id="pw-dialog">
+    <form id="pw-form" method="dialog" autocomplete="off">
+      <h3>Exit booth</h3>
+      <p class="muted">Enter the admin password.</p>
+      <input type="password" id="pw-input" placeholder="Admin password">
+      <p id="pw-err" class="err"></p>
+      <div class="row">
+        <button type="button" id="pw-cancel" class="btn btn-ghost">Cancel</button>
+        <button type="submit" class="btn btn-yellow">Unlock</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

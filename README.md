@@ -1,6 +1,6 @@
 # Pick a Pic
 
-A digital photo booth for iPad. Guests take 4 photos, see them in a 2×2 grid, choose a **photo** or a **boomerang GIF**, approve it, then scan a **QR code** (or use **AirDrop**) to take it home.
+A digital photo booth for iPad. Guests take 4 photos, see them in a 2×2 grid, choose a **photo** or a **boomerang GIF**, approve it, then **AirDrop** it to their phone (or, optionally, scan a **QR code**). Every approved photo is also saved in the event's **gallery** on the iPad, which you can download as a zip after the event.
 
 ![Logo](public/assets/logo-lockup-light.png)
 
@@ -18,7 +18,7 @@ A digital photo booth for iPad. Guests take 4 photos, see them in a 2×2 grid, c
 | **Pose** | "Photo 2 of 4", a new pose idea for each shot (*Big smile!*, *Silly faces!*, … *Go wild!*), a big countdown, a flash, then "Nice! ✓". |
 | **Choose** | The 2×2 grid, then **Photo** or **Boomerang GIF**. |
 | **Approve** | The finished photo or GIF, with **Approve**, *Change format* or *Retake*. Retake asks "Retake all 4 photos?" first. |
-| **Take home** | QR code with 3-step phone instructions, plus **AirDrop / Share**. **Done · next guest** resets the booth. |
+| **Take home** | **AirDrop to my phone** with 3 simple steps (or a QR code, if turned on). **Done · next guest** resets the booth. |
 
 Along the way:
 - A **"Look here" arrow** points at the iPad camera (it follows the iPad's rotation).
@@ -30,19 +30,28 @@ Along the way:
 
 ![Frames](docs/frames-preview.png)
 
-## Run it
+## After the event: download the gallery
 
-Needs Node.js 18+. No packages to install.
+Admin → event → **Gallery** shows every approved photo and GIF.
+**Download all (zip)** prepares the zip (big events are split into parts of about 150 MB), then **AirDrop / Save** opens the iPad share sheet: AirDrop it to your Mac or iPhone, or "Save to Files" (iCloud Drive, Google Drive…). When you have it, **Delete all** frees up space on the iPad.
+
+Photos stay on the iPad until you delete them. Deleting an event also deletes its gallery.
+
+## Hosting (free)
+
+The app is published automatically to **GitHub Pages** (free) every time the code changes: `.github/workflows/pages.yml` publishes the `public/` folder. Open the Pages address in Safari on the iPad and **Add to Home Screen**.
+
+After it has been opened once, the app **works offline**: no Wi-Fi is needed at the venue for the booth, the gallery or AirDrop.
+
+### Optional: QR codes
+
+QR codes need somewhere online to store the photos. Turn them on in **Settings → How guests get their photos → QR code + AirDrop**, and run the included server:
 
 ```bash
-npm start            # http://localhost:3000
+npm start            # Node.js 18+, no packages to install
 ```
 
-The iPad camera only works over **HTTPS**, so for real events deploy the server (below) and open its https address on the iPad.
-
-### Deploy
-
-Any Node host works (Render, Railway, Fly.io, a VPS…). Use **persistent storage** for the `data/` folder, or uploaded photos disappear when the server restarts.
+Deploy it to any Node host with persistent storage (Render, Railway, Fly.io…):
 
 | Setting | What it does |
 | --- | --- |
@@ -54,7 +63,7 @@ Any Node host works (Render, Railway, Fly.io, a VPS…). Use **persistent storag
 
 ## iPad setup
 
-1. Open your server's https address in **Safari**.
+1. Open the app's https address (your GitHub Pages address) in **Safari**.
 2. Share → **Add to Home Screen**. Open Pick a Pic from the home screen (full screen, no browser bars).
 3. Allow camera access when asked.
 4. For events, turn on **Guided Access** (Settings → Accessibility → Guided Access, then triple-click the top button in the app) so guests can't leave the app.
@@ -72,6 +81,8 @@ Any Node host works (Render, Railway, Fly.io, a VPS…). Use **persistent storag
 ## Notes
 
 - The admin password and events are stored **on the iPad only** (password is hashed with PBKDF2). If you forget the password: Settings → Apps → Safari → Advanced → Website Data → remove the site. This also erases your events.
+- Guests' iPhones need AirDrop set to **Everyone for 10 minutes** (Control Center → AirDrop). Android phones can't receive AirDrop; the share sheet can still send by Mail or Messages if the iPad is signed in to them.
+- **Use the app from the Home Screen icon**, not a Safari tab: Safari may clear a website's saved data after 7 days without visits, but not for Home Screen apps. Still, download each event's gallery soon after the event.
 - QR codes need internet at the venue. Without it, AirDrop still works.
 - Photos are 960×1200 per shot; the grid is 1200×1600 JPEG; the GIF is 480×640.
 
@@ -79,5 +90,7 @@ Any Node host works (Render, Railway, Fly.io, a VPS…). Use **persistent storag
 
 - `public/` – the app (`app.js`, `frames.js` = the 10 templates, `logo.js` = the logo)
 - `public/assets/` – logo files (SVG + PNG); rebuild with `npm run assets`
-- `server.js` – web server, uploads and download pages
+- `public/gallery.js` – event gallery storage and zip export
+- `public/sw.js` – offline support
+- `server.js` – optional QR code server (uploads and download pages)
 - `public/vendor/` – [gifenc](https://github.com/mattdesl/gifenc) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT)

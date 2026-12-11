@@ -2,6 +2,7 @@ import { FRAMES, getFrame, renderComposite, renderSingle, placeholderPhotos, CW,
 import { iconSVG, wordmarkSVG, lockupSVG } from './logo.js';
 import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
 import qrcode from './vendor/qrcode.mjs';
+import { addShot, listShots, countShots, deleteShot, deleteEventShots, buildZips, slugify } from './gallery.js';
 
 // ---------- constants ----------
 const SHOTS = 4;
@@ -24,7 +25,7 @@ const store = {
 
 let events = store.get('events', []);
 const settings = Object.assign(
-  { serverUrl: '', uploadKey: '', cameraId: '', mirror: true, sound: true, voice: true, camHint: 'auto', idleSeconds: 60 },
+  { delivery: 'airdrop', serverUrl: '', uploadKey: '', cameraId: '', mirror: true, sound: true, voice: true, camHint: 'auto', idleSeconds: 60 },
   store.get('settings', {}),
 );
 const saveEvents = () => store.set('events', events);
@@ -125,6 +126,39 @@ function mountLogos() {
       : k === 'word-white' ? wordmarkSVG('#fff')
         : k === 'lockup-dark' ? lockupSVG('dark') : lockupSVG('light');
   });
+}
+
+// ---------- sharing (AirDrop, Files, Mail…) ----------
+/** Opens the iPad share sheet; falls back to a normal download. */
+async function shareFile(file) {
+  try {
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file] });
+      return true;
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return false;
+    console.error(e);
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return true;
+}
+
+function fmtMB(bytes) {
+  return bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.max(0.1, bytes / 1e6).toFixed(1) + ' MB';
+}
+
+function applyDelivery() {
+  const airdrop = settings.delivery !== 'qr';
+  document.body.classList.toggle('delivery-airdrop', airdrop);
+  $('#intro-take').textContent = airdrop ? 'Then AirDrop it to your phone.' : 'Then scan a QR code to take it home.';
+  $('#dl-share').textContent = airdrop ? 'AirDrop to my phone' : 'AirDrop / Share';
 }
 
 // ---------- admin password ----------
@@ -238,6 +272,7 @@ function showAdmin() {
       <div class="tags"><span class="t-frame"></span><span class="t-delay"></span></div>
       <div class="ev-actions">
         <button class="btn btn-yellow" data-act="start">Start booth</button>
+        <button class="btn btn-ghost" data-act="gallery">Gallery</button>
         <button class="btn btn-ghost" data-act="edit">Edit</button>
         <button class="btn btn-ghost danger" data-act="del">Delete</button>
       </div></div>`;
@@ -246,6 +281,10 @@ function showAdmin() {
     $('p', card).textContent = [ev.title, ev.subtitle].filter(Boolean).join(' · ') || '—';
     $('.t-frame', card).textContent = getFrame(ev.frameId).name;
     $('.t-delay', card).textContent = `${ev.delay}s between shots`;
+    const tGal = document.createElement('span');
+    tGal.textContent = '… in gallery';
+    $('.tags', card).append(tGal);
+    countShots(ev.id).then((n) => { tGal.textContent = `${n} in gallery`; card.dataset.count = n; }).catch(() => tGal.remove());
     if (ev.id === activeId) {
       const s = document.createElement('span');
       s.className = 'active';
@@ -256,10 +295,16 @@ function showAdmin() {
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (act === 'start') startBooth(ev);
       if (act === 'edit') openEditor(ev);
-      if (act === 'del' && confirm(`Delete “${ev.name || ev.title}”?`)) {
+      if (act === 'gallery') openGallery(ev);
+      if (act === 'del') {
+        const n = +(card.dataset.count || 0);
+        const msg = n
+          ? `Delete “${ev.name || ev.title}” and its ${n} gallery photos? Download the gallery first if you need it.`
+          : `Delete “${ev.name || ev.title}”?`;
+        if (!confirm(msg)) return;
         events = events.filter((x) => x.id !== ev.id);
         saveEvents();
-        showAdmin();
+        deleteEventShots(ev.id).catch(console.error).finally(showAdmin);
       }
     });
     list.append(card);
@@ -358,6 +403,8 @@ async function showSettings() {
   $('#st-camhint').value = settings.camHint;
   $('#st-idle').value = settings.idleSeconds;
   $('#st-test-out').textContent = '';
+  $$('input[name="st-delivery"]').forEach((r) => { r.checked = r.value === settings.delivery; });
+  $('#st-qr-fields').hidden = settings.delivery !== 'qr';
   $('#st-pw-msg').textContent = '';
   show('settings');
   await listCameras();
@@ -386,6 +433,12 @@ async function listCameras() {
 }
 
 $('#st-back').onclick = showAdmin;
+$$('input[name="st-delivery"]').forEach((r) => r.addEventListener('change', () => {
+  settings.delivery = r.value;
+  saveSettings();
+  $('#st-qr-fields').hidden = settings.delivery !== 'qr';
+  applyDelivery();
+}));
 $('#st-server').addEventListener('change', (e) => { settings.serverUrl = e.target.value.trim().replace(/\/+$/, ''); saveSettings(); });
 $('#st-key').addEventListener('change', (e) => { settings.uploadKey = e.target.value.trim(); saveSettings(); });
 $('#st-camera').addEventListener('change', (e) => { settings.cameraId = e.target.value; saveSettings(); });
@@ -526,6 +579,7 @@ async function startBooth(ev) {
   if (!ev) return;
   booth.ev = ev;
   store.set('activeEventId', ev.id);
+  navigator.storage?.persist?.().catch(() => {});
   try {
     await startCamera();
   } catch (e) {
@@ -863,14 +917,33 @@ function drawQR(canvas, text) {
   }
 }
 
+function saveToGallery() {
+  const thumbCanvas = document.createElement('canvas');
+  thumbCanvas.width = 240; thumbCanvas.height = 320;
+  thumbCanvas.getContext('2d').drawImage($('#rv-canvas'), 0, 0, 240, 320);
+  const data = { eventId: booth.ev.id, blob: booth.blob, format: booth.format };
+  thumbCanvas.toBlob((thumb) => {
+    addShot({ ...data, thumb }).catch((e) => {
+      console.error('Gallery save failed', e);
+      store.set('gallerySaveError', Date.now());
+    });
+  }, 'image/jpeg', 0.75);
+}
+
 $('#ap-ok').onclick = async () => {
   if (!booth.blob) return;
   const token = ++booth.token;
+  saveToGallery();
+  $('#dl-img').src = booth.objUrl;
+  if (settings.delivery !== 'qr') {
+    show('deliver');
+    voice.say('Tap AirDrop to my phone, then choose your phone.');
+    return;
+  }
   const qr = $('#dl-qr');
   qr.getContext('2d').clearRect(0, 0, qr.width, qr.height);
   const status = $('#dl-qr-status');
   status.textContent = 'Creating your QR code…';
-  $('#dl-img').src = booth.objUrl;
   show('deliver');
   try {
     const { url } = await uploadBlob(booth.blob);
@@ -889,16 +962,13 @@ $('#ap-ok').onclick = async () => {
 $('#dl-share').onclick = async () => {
   if (!booth.blob) return;
   const ext = booth.format === 'gif' ? 'gif' : 'jpg';
-  const name = `pick-a-pic-${(booth.ev.title || 'photo').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'photo'}.${ext}`;
-  const file = new File([booth.blob], name, { type: booth.blob.type });
+  const file = new File([booth.blob], `pick-a-pic-${slugify(booth.ev.title)}.${ext}`, { type: booth.blob.type });
+  booth.sharing = true;
   try {
-    if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file] });
-    } else {
-      toast('Sharing isn’t supported on this device.');
-    }
-  } catch (e) {
-    if (e.name !== 'AbortError') toast('Could not open sharing.');
+    await shareFile(file);
+  } finally {
+    booth.sharing = false;
+    booth.lastActivity = Date.now();
   }
 };
 
@@ -911,6 +981,7 @@ setInterval(() => {
   const sheet = $('#idle-sheet');
   const guestWaiting = ['review', 'approve', 'deliver'].includes(current)
     || (current === 'capture' && $('#cap-layout').classList.contains('intro-mode'));
+  if (booth.sharing) booth.lastActivity = Date.now();
   if (!document.body.classList.contains('booth') || !guestWaiting || $('#pw-dialog').open) {
     sheet.hidden = true;
     return;
@@ -959,5 +1030,141 @@ $('#pw-form').addEventListener('submit', async (e) => {
 });
 
 // ---------- start ----------
+// ---------- admin: event gallery ----------
+let gallery = { ev: null, shots: [], urls: [], viewing: null };
+
+function releaseGalleryUrls() {
+  gallery.urls.forEach((u) => URL.revokeObjectURL(u));
+  gallery.urls = [];
+}
+
+async function openGallery(ev) {
+  gallery.ev = ev;
+  $('#gl-title').textContent = ev.name || ev.title || 'Gallery';
+  $('#gl-parts').innerHTML = '';
+  show('gallery');
+  await renderGallery();
+}
+
+async function renderGallery() {
+  releaseGalleryUrls();
+  const grid = $('#gl-grid');
+  grid.innerHTML = '';
+  let shots = [];
+  try { shots = await listShots(gallery.ev.id); } catch (e) { console.error(e); }
+  gallery.shots = shots;
+  const photos = shots.filter((s) => s.format !== 'gif').length;
+  const total = shots.reduce((n, s) => n + s.size, 0);
+  $('#gl-count').textContent = `${shots.length} saved · ${photos} photo${photos === 1 ? '' : 's'}, ${shots.length - photos} GIF${shots.length - photos === 1 ? '' : 's'}`;
+  $('#gl-storage').textContent = shots.length ? `${fmtMB(total)} on this iPad` : '';
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est?.quota) $('#gl-storage').textContent += `${shots.length ? ' · ' : ''}${fmtMB(est.quota - est.usage)} free for the app`;
+  } catch { /* ignore */ }
+  $('#gl-zip').disabled = !shots.length;
+  $('#gl-clear').disabled = !shots.length;
+  if (store.get('gallerySaveError', 0)) {
+    toast('A photo could not be saved to the gallery (iPad storage may be full).', 5000);
+    store.set('gallerySaveError', 0);
+  }
+  if (!shots.length) {
+    grid.innerHTML = '<div class="gl-empty">No photos yet. Approved photos and GIFs from this event will appear here.</div>';
+    return;
+  }
+  shots.forEach((s) => {
+    const b = document.createElement('button');
+    b.className = 'gl-item';
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.alt = '';
+    const url = URL.createObjectURL(s.thumb || s.blob);
+    gallery.urls.push(url);
+    img.src = url;
+    b.append(img);
+    if (s.format === 'gif') {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = 'GIF';
+      b.append(badge);
+    }
+    const t = document.createElement('time');
+    t.textContent = new Date(s.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    b.append(t);
+    b.onclick = () => openViewer(s);
+    grid.append(b);
+  });
+}
+
+// Building is separate from sharing: iPad only opens the share sheet right
+// after a tap, so the zip is prepared first, then each part gets a button.
+$('#gl-zip').onclick = () => {
+  const box = $('#gl-parts');
+  box.innerHTML = '';
+  const zips = buildZips(gallery.shots, gallery.ev.name || gallery.ev.title);
+  zips.forEach((z, i) => {
+    const row = document.createElement('div');
+    row.className = 'gl-part';
+    const label = document.createElement('span');
+    label.textContent = `${zips.length > 1 ? `Part ${i + 1} of ${zips.length} · ` : ''}${z.count} files · ${fmtMB(z.size)}`;
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-yellow';
+    btn.textContent = 'AirDrop / Save';
+    btn.onclick = async () => { if (await shareFile(z.file)) btn.textContent = 'Shared ✓  Again'; };
+    row.append(label, btn);
+    box.append(row);
+  });
+  const tip = document.createElement('p');
+  tip.className = 'muted';
+  tip.textContent = 'Tip: choose AirDrop to send it to your Mac or iPhone, or “Save to Files” to keep it on this iPad or in iCloud/Google Drive.';
+  box.append(tip);
+};
+
+$('#gl-clear').onclick = async () => {
+  const n = gallery.shots.length;
+  if (!confirm(`Delete all ${n} photos and GIFs of this event from the iPad? Download the zip first. This can’t be undone.`)) return;
+  await deleteEventShots(gallery.ev.id);
+  $('#gl-parts').innerHTML = '';
+  toast('Gallery deleted');
+  renderGallery();
+};
+
+$('#gl-back').onclick = () => { releaseGalleryUrls(); showAdmin(); };
+
+function openViewer(shot) {
+  gallery.viewing = shot;
+  const url = URL.createObjectURL(shot.blob);
+  $('#vw-img').src = url;
+  $('#viewer').hidden = false;
+}
+function closeViewer() {
+  const img = $('#vw-img');
+  if (img.src) URL.revokeObjectURL(img.src);
+  img.removeAttribute('src');
+  $('#viewer').hidden = true;
+  gallery.viewing = null;
+}
+$('#vw-close').onclick = closeViewer;
+$('#vw-share').onclick = () => {
+  const s = gallery.viewing;
+  if (!s) return;
+  const ext = s.format === 'gif' ? 'gif' : 'jpg';
+  shareFile(new File([s.blob], `pick-a-pic-${slugify(gallery.ev.title)}-${s.id}.${ext}`, { type: s.type }));
+};
+$('#vw-delete').onclick = async () => {
+  const s = gallery.viewing;
+  if (!s || !confirm('Delete this one from the gallery?')) return;
+  await deleteShot(s.id);
+  closeViewer();
+  $('#gl-parts').innerHTML = '';
+  renderGallery();
+};
+
+// ---------- offline support ----------
+// After the first visit the app keeps working without internet.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Offline mode unavailable', e));
+}
+
 mountLogos();
+applyDelivery();
 showLock();

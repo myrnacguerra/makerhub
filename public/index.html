@@ -97,11 +97,15 @@
     </header>
     <main class="settings">
       <div class="card">
-        <h3>QR code sharing server</h3>
-        <p class="muted">Photos are uploaded here so guests can scan a QR code to download them. Leave the address empty if this app is opened from the Pick a Pic server itself.</p>
+        <h3>How guests get their photos</h3>
+        <label class="check-row"><input type="radio" name="st-delivery" value="airdrop"> <span><strong>AirDrop / Share only</strong> <small>Free, no internet needed</small></span></label>
+        <label class="check-row"><input type="radio" name="st-delivery" value="qr"> <span><strong>QR code + AirDrop</strong> <small>Needs a sharing server</small></span></label>
+        <div id="st-qr-fields">
+        <p class="muted">Photos are uploaded to this server so guests can scan a QR code to download them. Leave the address empty if this app is opened from the Pick a Pic server itself.</p>
         <label>Server address<input id="st-server" type="url" placeholder="https://your-pick-a-pic-server.com" autocapitalize="off"></label>
         <label>Upload key<input id="st-key" type="password" placeholder="Only if your server uses UPLOAD_KEY" autocomplete="off"></label>
         <div class="row"><button id="st-test" class="btn btn-ghost">Test connection</button><span id="st-test-out" class="muted"></span></div>
+        </div>
       </div>
       <div class="card">
         <h3>Camera</h3>
@@ -140,6 +144,40 @@
     </main>
   </section>
 
+  <!-- ================= ADMIN: EVENT GALLERY ================= -->
+  <section id="s-gallery" class="screen admin">
+    <header class="topbar">
+      <button id="gl-back" class="btn btn-ghost">← Events</button>
+      <h2 id="gl-title">Gallery</h2>
+      <span></span>
+    </header>
+    <main class="gallery-main">
+      <div class="card gl-export">
+        <div>
+          <h3 id="gl-count">0 photos</h3>
+          <p class="muted" id="gl-storage"></p>
+        </div>
+        <div class="row">
+          <button id="gl-zip" class="btn btn-yellow">Download all (zip)</button>
+          <button id="gl-clear" class="btn btn-ghost danger">Delete all</button>
+        </div>
+        <div id="gl-parts" class="gl-parts"></div>
+      </div>
+      <div id="gl-grid" class="gl-grid"></div>
+    </main>
+  </section>
+
+  <div id="viewer" class="viewer" hidden>
+    <div class="viewer-inner">
+      <img id="vw-img" alt="">
+      <div class="row">
+        <button id="vw-close" class="btn btn-ghost">Close</button>
+        <button id="vw-delete" class="btn btn-ghost danger">Delete</button>
+        <button id="vw-share" class="btn btn-yellow">Share / AirDrop</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ================= GUEST: START ================= -->
   <section id="s-attract" class="screen guest">
     <video id="att-video" class="cam-video" playsinline muted autoplay></video>
@@ -171,7 +209,7 @@
             <li><b>1</b><span><strong>Fit everyone in the frame</strong>Move closer or step back until all faces are inside.</span></li>
             <li><b>2</b><span><strong>4 photos · <em id="intro-delay">3</em> seconds each</strong>A countdown appears before every shot. Change your pose each time!</span></li>
             <li><b>3</b><span><strong>Look at the camera</strong>It’s the little dot <em id="intro-cam-where">above the screen</em>.</span></li>
-            <li><b>4</b><span><strong>Pick a photo or a GIF</strong>Then scan a QR code to take it home.</span></li>
+            <li><b>4</b><span><strong>Pick a photo or a GIF</strong><i id="intro-take">Then AirDrop it to your phone.</i></span></li>
           </ol>
           <div class="intro-btns">
             <button id="intro-cancel" class="btn btn-ghost">Cancel</button>
@@ -238,15 +276,21 @@
       <div class="out-wrap"><img id="dl-img" alt="Your photo"></div>
       <div class="result-side">
         <h2>Take it home</h2>
-        <div class="qr-box">
+        <div class="qr-box" id="dl-qr-box">
           <canvas id="dl-qr" width="480" height="480"></canvas>
           <div id="dl-qr-status" class="qr-status"></div>
         </div>
-        <ol class="mini-how">
+        <ol class="mini-how" id="dl-how-qr">
           <li>Open your phone’s camera</li>
           <li>Point it at the code</li>
           <li>Tap the link, then save it</li>
         </ol>
+        <ol class="mini-how" id="dl-how-airdrop">
+          <li><span>Tap <b>AirDrop to my phone</b></span></li>
+          <li><span>Choose <b>AirDrop</b>, then your phone</span></li>
+          <li><span>Tap <b>Accept</b> on your phone</span></li>
+        </ol>
+        <p class="dl-tip" id="dl-tip">Don’t see your phone? Open Control Center → AirDrop → <b>Everyone for 10 minutes</b>.</p>
         <button id="dl-share" class="btn btn-white">AirDrop / Share</button>
         <button id="dl-done" class="btn btn-yellow">Done · next guest</button>
       </div>

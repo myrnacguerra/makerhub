@@ -1,4 +1,4 @@
-import { FRAMES, getFrame, renderComposite, renderSingle, placeholderPhotos, CW, CH } from './frames.js';
+import { FRAMES, getFrame, frameAspect, renderComposite, renderSingle, placeholderPhotos, CW, CH } from './frames.js';
 import { iconSVG, wordmarkSVG, lockupSVG } from './logo.js';
 import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
 import qrcode from './vendor/qrcode.mjs';
@@ -6,9 +6,9 @@ import { addShot, listShots, countShots, deleteShot, deleteEventShots, buildZips
 
 // ---------- constants ----------
 const SHOTS = 4;
-const PHOTO_W = 960, PHOTO_H = 1200;       // each still photo (4:5)
+const PHOTO_LONG = 1200;                    // long side of each still photo
 const BURST = 8, BURST_MS = 90;             // boomerang burst after each shot
-const BURST_W = 480, BURST_H = 600;
+const BURST_LONG = 600;
 const GIF_W = 480, GIF_H = 640, GIF_DELAY = 70;
 const PBKDF2_ITER = 150000;
 
@@ -41,7 +41,21 @@ function toast(msg, ms = 2800) {
 }
 
 let current = 'lock';
-const STEP_OF = { capture: 0, review: 1, approve: 2, deliver: 3 };
+let STEP_OF = { capture: 0, review: 1, approve: 2, deliver: 3 };
+function buildSteps(withFrame) {
+  const names = [...(withFrame ? ['Frame'] : []), 'Pose', 'Choose', 'Approve', 'Take home'];
+  const ol = $('#steps ol');
+  ol.innerHTML = '';
+  names.forEach((n, i) => {
+    const li = document.createElement('li');
+    li.dataset.step = i;
+    li.innerHTML = `<b>${i + 1}</b>`;
+    li.append(n);
+    ol.append(li);
+  });
+  const o = withFrame ? 1 : 0;
+  STEP_OF = { ...(withFrame ? { pick: 0 } : {}), capture: o, review: o + 1, approve: o + 2, deliver: o + 3 };
+}
 function show(name) {
   $$('.screen').forEach((s) => s.classList.toggle('active', s.id === 's-' + name));
   current = name;
@@ -116,6 +130,7 @@ function confirmSheet({ title, text, yes, no }) {
 function closeSheets() {
   const cf = $('#confirm-sheet');
   if (!cf.hidden) cf.dismiss?.();
+  $('#note-sheet').hidden = true;
   $('#idle-sheet').hidden = true;
 }
 
@@ -243,15 +258,22 @@ function newEvent() {
     title: 'Pick a Pic',
     subtitle: `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}.${d.getFullYear()}`,
     delay: 3,
-    frameId: 'noir',
+    frameIds: ['noir'],
     showLogo: true,
+    guestNote: false,
   };
 }
 
-function drawPreview(canvas, ev, photos = placeholderPhotos()) {
+/** An event's frame(s): 1 or 2 ids (older events stored a single frameId). */
+function frameIdsOf(ev) {
+  const ids = (ev.frameIds && ev.frameIds.length ? ev.frameIds : [ev.frameId || 'noir']).filter((id) => FRAMES.some((f) => f.id === id));
+  return ids.length ? ids.slice(0, 2) : ['noir'];
+}
+
+function drawPreview(canvas, ev, frameId = frameIdsOf(ev)[0], photos = placeholderPhotos()) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(canvas.width / CW, 0, 0, canvas.height / CH, 0, 0);
-  renderComposite(ctx, photos, getFrame(ev.frameId), ev);
+  renderComposite(ctx, photos, getFrame(frameId), ev);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
@@ -279,7 +301,7 @@ function showAdmin() {
     card.prepend(c);
     $('h3', card).textContent = ev.name || ev.title || 'Untitled event';
     $('p', card).textContent = [ev.title, ev.subtitle].filter(Boolean).join(' · ') || '—';
-    $('.t-frame', card).textContent = getFrame(ev.frameId).name;
+    $('.t-frame', card).textContent = frameIdsOf(ev).map((id) => getFrame(id).name).join(' + ');
     $('.t-delay', card).textContent = `${ev.delay}s between shots`;
     const tGal = document.createElement('span');
     tGal.textContent = '… in gallery';
@@ -321,12 +343,13 @@ let draft = null;
 let previewQueued = false;
 
 function openEditor(ev) {
-  draft = ev ? { ...ev } : newEvent();
+  draft = ev ? { ...ev, frameIds: frameIdsOf(ev), frameId: undefined } : newEvent();
   $('#ed-heading').textContent = ev ? 'Edit event' : 'New event';
   $('#ed-name').value = draft.name;
   $('#ed-title').value = draft.title;
   $('#ed-subtitle').value = draft.subtitle;
   $('#ed-logo').checked = draft.showLogo;
+  $('#ed-note').checked = !!draft.guestNote;
   setDelayButtons();
   buildFramePicker();
   show('editor');
@@ -350,8 +373,17 @@ function buildFramePicker() {
     c.width = 180; c.height = 240;
     const label = document.createElement('span');
     label.textContent = f.name;
-    b.append(c, label);
-    b.onclick = () => { draft.frameId = f.id; queuePreview(); };
+    const badge = document.createElement('i');
+    badge.className = 'pick-badge';
+    b.append(c, label, badge);
+    b.onclick = () => {
+      const ids = draft.frameIds;
+      const at = ids.indexOf(f.id);
+      if (at >= 0) { if (ids.length > 1) draft.frameIds = ids.filter((x) => x !== f.id); }
+      else if (ids.length < 2) ids.push(f.id);
+      else ids[1] = f.id;
+      queuePreview();
+    };
     wrap.append(b);
   }
 }
@@ -361,12 +393,20 @@ function queuePreview() {
   previewQueued = true;
   requestAnimationFrame(() => {
     previewQueued = false;
-    drawPreview($('#ed-canvas'), draft);
+    const ids = draft.frameIds;
+    const sample = { ...draft, note: draft.guestNote ? 'Guest message here' : '' };
+    drawPreview($('#ed-canvas'), sample, ids[0]);
+    $('#ed-canvas2').hidden = ids.length < 2;
+    if (ids[1]) drawPreview($('#ed-canvas2'), sample, ids[1]);
     $$('#ed-frames .frame-opt').forEach((b) => {
-      b.classList.toggle('on', b.dataset.id === draft.frameId);
-      drawPreview($('canvas', b), { ...draft, frameId: b.dataset.id });
+      const at = ids.indexOf(b.dataset.id);
+      b.classList.toggle('on', at >= 0);
+      $('.pick-badge', b).textContent = at + 1;
+      drawPreview($('canvas', b), draft, b.dataset.id);
     });
-    $('#ed-frame-name').textContent = '· ' + getFrame(draft.frameId).name;
+    $('#ed-frame-name').textContent = ids.length > 1
+      ? `Guests choose: ${getFrame(ids[0]).name} or ${getFrame(ids[1]).name}. Tap a selected frame to remove it.`
+      : `Selected: ${getFrame(ids[0]).name}. Tap another frame to offer guests a second choice.`;
   });
 }
 
@@ -374,6 +414,7 @@ for (const [id, key] of [['#ed-name', 'name'], ['#ed-title', 'title'], ['#ed-sub
   $(id).addEventListener('input', (e) => { draft[key] = e.target.value; if (key !== 'name') queuePreview(); });
 }
 $('#ed-logo').addEventListener('change', (e) => { draft.showLogo = e.target.checked; queuePreview(); });
+$('#ed-note').addEventListener('change', (e) => { draft.guestNote = e.target.checked; queuePreview(); });
 $('#ed-delay').addEventListener('click', (e) => {
   const v = e.target.closest('button')?.dataset.v;
   if (v) { draft.delay = +v; setDelayButtons(); }
@@ -532,6 +573,7 @@ class Cancelled extends Error {}
 
 const booth = {
   ev: null, stream: null, wakeLock: null, token: 0,
+  frame: null, note: '',
   photos: [], bursts: [], format: null, blob: null, objUrl: null,
   lastActivity: Date.now(),
 };
@@ -588,6 +630,8 @@ async function startBooth(ev) {
   }
   document.body.classList.add('booth');
   document.body.classList.toggle('mirror', settings.mirror);
+  buildSteps(frameIdsOf(ev).length > 1);
+  setFrame(getFrame(frameIdsOf(ev)[0]));
   updateCamHint();
   requestWakeLock();
   const el = document.documentElement;
@@ -625,6 +669,7 @@ function clearResult() {
   booth.objUrl = null;
   booth.blob = null;
   booth.format = null;
+  booth.note = '';
   booth.photos = [];
   booth.bursts = [];
 }
@@ -634,8 +679,35 @@ $('#s-attract').addEventListener('click', () => {
   if (current !== 'attract') return;
   audio.unlock();
   voice.unlock();
-  openIntro();
+  const ids = frameIdsOf(booth.ev);
+  if (ids.length > 1) openPick(ids);
+  else { setFrame(getFrame(ids[0])); openIntro(); }
 });
+
+/** The chosen frame decides the shape of the photos (camera preview matches it). */
+function setFrame(frame) {
+  booth.frame = frame;
+  document.body.style.setProperty('--ar', frameAspect(frame).toFixed(4));
+}
+
+/** The text drawn on this guest's picture: the event text + their message. */
+function guestEv() {
+  return { ...booth.ev, note: booth.ev.guestNote ? booth.note : '' };
+}
+
+function openPick(ids) {
+  booth.token++;
+  clearResult();
+  $$('#s-pick .pick-card').forEach((card, i) => {
+    const f = getFrame(ids[i]);
+    drawPreview($('canvas', card), booth.ev, f.id);
+    $('span', card).textContent = f.name;
+    card.onclick = () => { setFrame(f); openIntro(); };
+  });
+  show('pick');
+  voice.say('Pick your favorite frame.');
+}
+$('#pick-cancel').onclick = () => showAttract();
 
 function resetShots() {
   $$('#shots .shot').forEach((s, i) => {
@@ -651,8 +723,8 @@ function markShot(i) {
 function setShotThumb(i, photo) {
   const s = $$('#shots .shot')[i];
   const c = document.createElement('canvas');
-  c.width = 160; c.height = 200;
-  c.getContext('2d').drawImage(photo, 0, 0, 160, 200);
+  c.width = 200; c.height = Math.round(200 * photo.height / photo.width);
+  c.getContext('2d').drawImage(photo, 0, 0, c.width, c.height);
   s.classList.remove('now');
   s.classList.add('done');
   s.innerHTML = '';
@@ -755,6 +827,10 @@ async function runShots() {
   show('capture');
   const delay = booth.ev.delay || 3;
   const poses = posePlan();
+  const ar = frameAspect(booth.frame);
+  const size = (long) => (ar < 1 ? [Math.round(long * ar), long] : [long, Math.round(long / ar)]);
+  const [PHOTO_W, PHOTO_H] = size(PHOTO_LONG);
+  const [BURST_W, BURST_H] = size(BURST_LONG);
   try {
     await waitVideo(check);
     for (let i = 0; i < SHOTS; i++) {
@@ -791,6 +867,27 @@ async function runShots() {
   }
 }
 
+function updateNoteButton() {
+  const b = $('#rv-note');
+  b.hidden = !booth.ev.guestNote;
+  b.textContent = booth.note ? '✎ Change your message' : '✎ Add your message';
+}
+
+$('#rv-note').onclick = () => {
+  $('#note-input').value = booth.note;
+  $('#note-sheet').hidden = false;
+  setTimeout(() => $('#note-input').focus(), 60);
+};
+function setNote(text) {
+  booth.note = text.trim().slice(0, 32);
+  $('#note-sheet').hidden = true;
+  $('#note-input').blur();
+  renderComposite($('#rv-canvas').getContext('2d'), booth.photos, booth.frame, guestEv());
+  updateNoteButton();
+}
+$('#note-form').addEventListener('submit', (e) => { e.preventDefault(); setNote($('#note-input').value); });
+$('#note-clear').onclick = () => setNote('');
+
 async function askRetake() {
   const yes = await confirmSheet({
     title: 'Retake all 4 photos?',
@@ -803,7 +900,8 @@ async function askRetake() {
 // ---------- review / choose ----------
 function showReview() {
   const c = $('#rv-canvas');
-  renderComposite(c.getContext('2d'), booth.photos, getFrame(booth.ev.frameId), booth.ev);
+  renderComposite(c.getContext('2d'), booth.photos, booth.frame, guestEv());
+  updateNoteButton();
   show('review');
   voice.say('Looking good! Do you want a photo, or a boomerang GIF? Tap one.');
 }
@@ -826,8 +924,8 @@ async function choose(format) {
   $('#ap-busy').hidden = format !== 'gif';
   $('#ap-bar').style.width = '0%';
   $('#ap-lead').textContent = format === 'gif'
-    ? 'Here’s your boomerang. Tap Approve to get your QR code.'
-    : 'Here’s your photo. Tap Approve to get your QR code.';
+    ? `Here’s your boomerang. Tap Approve ${settings.delivery === 'qr' ? 'to get your QR code' : 'to send it to your phone'}.`
+    : `Here’s your photo. Tap Approve ${settings.delivery === 'qr' ? 'to get your QR code' : 'to send it to your phone'}.`;
   show('approve');
   try {
     const blob = format === 'photo'
@@ -849,7 +947,8 @@ async function choose(format) {
 }
 
 async function buildBoomerang(onProgress, token) {
-  const frame = getFrame(booth.ev.frameId);
+  const frame = booth.frame;
+  const ev = guestEv();
   const c = document.createElement('canvas');
   c.width = GIF_W; c.height = GIF_H;
   const ctx = c.getContext('2d', { willReadFrequently: true });
@@ -861,7 +960,7 @@ async function buildBoomerang(onProgress, token) {
     for (const img of burst) {
       if (token !== booth.token) throw new Cancelled();
       ctx.setTransform(GIF_W / CW, 0, 0, GIF_H / CH, 0, 0);
-      renderSingle(ctx, img, frame, booth.ev);
+      renderSingle(ctx, img, frame, ev);
       const { data } = ctx.getImageData(0, 0, GIF_W, GIF_H);
       const palette = quantize(data, 256);
       frames.push({ index: applyPalette(data, palette), palette });
@@ -979,7 +1078,7 @@ $('#dl-done').onclick = showAttract;
 const WARN_MS = 10000;
 setInterval(() => {
   const sheet = $('#idle-sheet');
-  const guestWaiting = ['review', 'approve', 'deliver'].includes(current)
+  const guestWaiting = ['pick', 'review', 'approve', 'deliver'].includes(current)
     || (current === 'capture' && $('#cap-layout').classList.contains('intro-mode'));
   if (booth.sharing) booth.lastActivity = Date.now();
   if (!document.body.classList.contains('booth') || !guestWaiting || $('#pw-dialog').open) {

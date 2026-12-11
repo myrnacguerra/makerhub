@@ -141,7 +141,7 @@ body[data-screen="capture"][data-cam="top"] .capture-layout { padding-top: calc(
 body[data-screen="capture"][data-cam="bottom"] .capture-layout { padding-bottom: calc(24px + var(--hintY)); }
 body[data-screen="capture"][data-cam="left"] .capture-layout { padding-left: calc(24px + var(--hintX)); }
 body[data-screen="capture"][data-cam="right"] .capture-layout { padding-right: calc(24px + var(--hintX)); }
-.cam-wrap { position: relative; flex: none; height: min(100%, calc((100vw - var(--side) - var(--hintX) - 90px) * 1.25)); aspect-ratio: 4 / 5; border-radius: 24px; overflow: hidden; background: #000; box-shadow: 0 0 0 4px var(--yellow); }
+.cam-wrap { position: relative; flex: none; height: min(100%, calc((100vw - var(--side) - var(--hintX) - 90px) / var(--ar, 0.8))); aspect-ratio: var(--ar, 0.8); border-radius: 24px; overflow: hidden; background: #000; box-shadow: 0 0 0 4px var(--yellow); }
 .capture-layout:not(.intro-mode) .cam-wrap { --side: 130px; }
 .frame-guide { position: absolute; inset: 6%; pointer-events: none; display: none; }
 .intro-mode .frame-guide { display: block; }
@@ -174,7 +174,7 @@ body[data-screen="capture"][data-cam="right"] .capture-layout { padding-right: c
 .how em { font-style: normal; color: var(--yellow); font-weight: 700; }
 .intro .btn { width: 100%; }
 .shots { display: flex; flex-direction: column; gap: 14px; }
-.shot { width: 100px; aspect-ratio: 4 / 5; border-radius: 12px; border: 3px dashed #444; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+.shot { width: 100px; aspect-ratio: var(--ar, 0.8); border-radius: 12px; border: 3px dashed #444; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
 .shot span { font-size: 30px; font-weight: 900; color: #555; }
 .shot.now { border: 3px solid var(--yellow); }
 .shot.now span { color: var(--yellow); }
@@ -182,7 +182,7 @@ body[data-screen="capture"][data-cam="right"] .capture-layout { padding-right: c
 .shot.done { border: 3px solid var(--white); }
 @media (orientation: portrait) {
   .capture-layout { flex-direction: column; gap: 20px; }
-  .cam-wrap { height: auto; width: min(100%, calc((var(--vh) - var(--stepsH) - var(--hintY) - var(--sideH) - 90px) * .8)); }
+  .cam-wrap { height: auto; width: min(100%, calc((var(--vh) - var(--stepsH) - var(--hintY) - var(--sideH) - 90px) * var(--ar, 0.8))); }
   .capture-layout:not(.intro-mode) .cam-wrap { --sideH: 120px; }
   .intro { width: min(680px, 92vw); }
   .intro h2 { text-align: center; font-size: 26px; }
@@ -324,3 +324,22 @@ body.delivery-airdrop #s-deliver .mini-how li { font-size: 19px; }
 .viewer[hidden] { display: none; }
 .viewer-inner { display: flex; flex-direction: column; align-items: center; gap: 18px; max-height: 100%; }
 .viewer img { max-width: 90vw; max-height: calc(100vh - 140px); border-radius: 10px; }
+
+/* ---------- two frames per event ---------- */
+.ed-canvases { display: flex; gap: 12px; }
+.ed-canvases canvas { flex: 1; min-width: 0; }
+.ed-frame-names { margin: -4px 0 10px; font-size: 14px; }
+.frame-opt { position: relative; }
+.frame-opt .pick-badge { position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; border-radius: 50%; background: var(--yellow); color: var(--black); font: 900 14px var(--font); display: none; align-items: center; justify-content: center; font-style: normal; }
+.frame-opt.on .pick-badge { display: flex; }
+.frame-picker { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+
+.pick-layout { height: calc(100% - var(--stepsH)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+.pick-layout h2 { font-size: 40px; font-weight: 900; }
+.pick-layout .lead { font-size: 19px; color: #cfcfcf; margin: 0 0 6px; }
+.pick-cards { display: flex; gap: 28px; }
+.pick-card { appearance: none; border: 4px solid var(--line); border-radius: 18px; padding: 10px; background: var(--panel); color: var(--white); cursor: pointer; display: flex; flex-direction: column; gap: 10px; align-items: center; transition: transform .12s, border-color .15s; }
+.pick-card:active { transform: scale(.97); border-color: var(--yellow); }
+.pick-card canvas { height: min(calc(var(--vh) - var(--stepsH) - 300px), calc((100vw - 140px) / 2 * 1.333)); width: auto; aspect-ratio: 3 / 4; border-radius: 10px; display: block; }
+.pick-card span { font-size: 20px; font-weight: 800; }
+#note-input { text-align: center; font-size: 22px; }

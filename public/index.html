@@ -76,13 +76,18 @@
           </div>
         </div>
         <label class="check-row"><input type="checkbox" id="ed-logo"> Show the Pick a Pic logo on the frame</label>
+        <label class="check-row"><input type="checkbox" id="ed-note"> Let guests add their own message to their picture</label>
         <div class="field">
-          <span>Frame <small id="ed-frame-name"></small></span>
+          <span>Frames <small>Choose 1 or 2. With 2, each guest picks their favorite.</small></span>
+          <p class="muted ed-frame-names" id="ed-frame-name"></p>
           <div id="ed-frames" class="frame-picker"></div>
         </div>
       </form>
       <div class="ed-preview">
-        <canvas id="ed-canvas" width="1200" height="1600"></canvas>
+        <div class="ed-canvases">
+          <canvas id="ed-canvas" width="900" height="1200"></canvas>
+          <canvas id="ed-canvas2" width="900" height="1200" hidden></canvas>
+        </div>
         <button id="ed-start" class="btn btn-yellow btn-block">Save &amp; start booth</button>
       </div>
     </main>
@@ -192,6 +197,19 @@
     </div>
   </section>
 
+  <!-- ================= GUEST: PICK A FRAME ================= -->
+  <section id="s-pick" class="screen guest">
+    <div class="pick-layout">
+      <h2>Pick your frame</h2>
+      <p class="lead">Tap the one you like best.</p>
+      <div class="pick-cards">
+        <button class="pick-card" data-i="0"><canvas width="450" height="600"></canvas><span></span></button>
+        <button class="pick-card" data-i="1"><canvas width="450" height="600"></canvas><span></span></button>
+      </div>
+      <button id="pick-cancel" class="btn btn-ghost">Cancel</button>
+    </div>
+  </section>
+
   <!-- ================= GUEST: HOW-IT-WORKS + CAPTURE ================= -->
   <section id="s-capture" class="screen guest">
     <div class="capture-layout" id="cap-layout">
@@ -243,6 +261,7 @@
           <span><strong>Boomerang GIF</strong><small>Moves forward &amp; back</small></span>
         </button>
         </div>
+        <button id="rv-note" class="btn btn-white" hidden>✎ Add your message</button>
         <button id="rv-retake" class="btn btn-ghost">↺ Retake</button>
       </div>
     </div>
@@ -260,7 +279,7 @@
       </div>
       <div class="result-side">
         <h2>Love it?</h2>
-        <p class="lead" id="ap-lead">Tap Approve to get your QR code.</p>
+        <p class="lead" id="ap-lead">Tap Approve to send it to your phone.</p>
         <button id="ap-ok" class="btn btn-yellow btn-big">Approve ✓</button>
         <div class="btn-row">
           <button id="ap-back" class="btn btn-ghost">Change format</button>
@@ -299,14 +318,7 @@
 
   <!-- guest guidance overlays -->
   <div id="cam-hint" class="cam-hint" aria-hidden="true"><i class="arrow"></i><span>Look here</span></div>
-  <nav id="steps" class="steps" aria-label="Progress">
-    <ol>
-      <li data-step="0"><b>1</b>Pose</li>
-      <li data-step="1"><b>2</b>Choose</li>
-      <li data-step="2"><b>3</b>Approve</li>
-      <li data-step="3"><b>4</b>Take home</li>
-    </ol>
-  </nav>
+  <nav id="steps" class="steps" aria-label="Progress"><ol></ol></nav>
   <div id="idle-sheet" class="sheet" hidden>
     <div class="sheet-card">
       <h3>Still there?</h3>
@@ -314,6 +326,18 @@
       <button id="idle-stay" class="btn btn-yellow btn-block">I’m still here</button>
     </div>
   </div>
+  <div id="note-sheet" class="sheet" hidden>
+    <form class="sheet-card" id="note-form" autocomplete="off">
+      <h3>Add your message</h3>
+      <p>It will be written on your picture.</p>
+      <input id="note-input" maxlength="32" placeholder="e.g. Best cousins ever!" enterkeyhint="done">
+      <div class="row" style="margin-top:16px">
+        <button type="button" id="note-clear" class="btn btn-ghost">No message</button>
+        <button type="submit" class="btn btn-yellow">Add it</button>
+      </div>
+    </form>
+  </div>
+
   <div id="confirm-sheet" class="sheet" hidden>
     <div class="sheet-card">
       <h3 id="cf-title"></h3>

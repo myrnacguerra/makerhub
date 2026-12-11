@@ -7,16 +7,17 @@ A digital photo booth for iPad. Guests take 4 photos, see them in a 2×2 grid, c
 ## How it works
 
 1. **Admin lock.** The app always opens on the admin password screen. The first time, you create the password.
-2. **Events.** Create an event with a frame title, a second line (date, hashtag…), 3 or 5 seconds between shots, and one of **10 frame templates**. Live preview as you type.
+2. **Events.** Create an event with a frame title, a second line (date, hashtag…), 3 or 5 seconds between shots, and **1 or 2 of the 15 frame templates**. With 2 frames, each guest picks their favorite. Optionally let guests **add their own message** to their picture. Live preview as you type.
 3. **Booth mode.** Tap *Start booth*. The iPad shows the start screen; guests tap anywhere.
 
 ### What every guest sees
 
 | Step | Screen |
 | --- | --- |
+| **Pick your frame** | Only when the event has 2 frames: two big previews, tap one. |
 | **How it works** | Live camera with a yellow framing guide and 4 short steps: fit everyone in the frame, 4 photos with a countdown, look at the camera, pick photo or GIF. Guests tap **I'm ready!** |
 | **Pose** | "Photo 2 of 4", a new pose idea for each shot (*Big smile!*, *Silly faces!*, … *Go wild!*), a big countdown, a flash, then "Nice! ✓". |
-| **Choose** | The 2×2 grid, then **Photo** or **Boomerang GIF**. |
+| **Choose** | The finished frame, then **Photo** or **Boomerang GIF**. If turned on, **✎ Add your message** writes a short line (up to 32 characters) on their picture. |
 | **Approve** | The finished photo or GIF, with **Approve**, *Change format* or *Retake*. Retake asks "Retake all 4 photos?" first. |
 | **Take home** | **AirDrop to my phone** with 3 simple steps (or a QR code, if turned on). **Done · next guest** resets the booth. |
 
@@ -29,6 +30,8 @@ Along the way:
 **Leave the booth:** press and hold the **top-left corner for 2 seconds**, then enter the admin password.
 
 ![Frames](docs/frames-preview.png)
+
+**The 15 frames:** Classic Noir, Gallery White, Yellow Pop, Film Strip, Instant Snaps, Bold Stripes, Halftone, Marquee Lights, Elegant Gold Line, Confetti Party, Contact Sheet, Polka Dot Strip (black & white), Handwritten, Staggered Film and Newspaper Collage (black & white). The camera preview takes the shape of the chosen frame's photo boxes, so what guests see is what gets captured.
 
 ## After the event: download the gallery
 

@@ -54,19 +54,46 @@ export function crc32(bytes) {
  * that building a zip later needs no heavy work on the iPad.
  */
 export async function addShot({ eventId, blob, format, thumb }) {
+  // Stored as raw bytes, not as a Blob: iPad Safari can lose Blobs kept in
+  // IndexedDB (they come back empty or unreadable after Safari restarts).
+  const data = await blob.arrayBuffer();
   const rec = {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
     eventId,
     createdAt: Date.now(),
     format,
     type: blob.type,
-    size: blob.size,
-    crc: crc32(new Uint8Array(await blob.arrayBuffer())),
-    blob,
-    thumb,
+    size: data.byteLength,
+    crc: crc32(new Uint8Array(data)),
+    data,
+    thumbData: thumb ? await thumb.arrayBuffer() : null,
   };
   await run('readwrite', (s) => s.put(rec));
   return rec;
+}
+
+/** The saved picture as a Blob (works for old records that kept a Blob). */
+export function shotBlob(rec) {
+  return rec.data ? new Blob([rec.data], { type: rec.type }) : rec.blob;
+}
+export function thumbBlob(rec) {
+  if (rec.thumbData) return new Blob([rec.thumbData], { type: 'image/jpeg' });
+  return rec.thumb || shotBlob(rec);
+}
+
+/**
+ * Reads a saved picture and checks it is whole. Returns its bytes, or null
+ * when it is empty, unreadable or damaged.
+ */
+export async function readShot(rec) {
+  try {
+    const bytes = new Uint8Array(rec.data || await rec.blob.arrayBuffer());
+    if (!bytes.length || bytes.length !== rec.size) return null;
+    if (rec.crc !== undefined && crc32(bytes) !== rec.crc) return null;
+    return bytes;
+  } catch {
+    return null;
+  }
 }
 
 export function listShots(eventId) {
@@ -98,7 +125,7 @@ function dosDateTime(ms) {
   return { time, date };
 }
 
-/** entries: [{ name, blob, size, crc, date }] -> Blob (application/zip) */
+/** entries: [{ name, bytes, size, crc, date }] -> Blob (application/zip) */
 export function makeZip(entries) {
   const parts = [];
   const central = [];
@@ -118,7 +145,7 @@ export function makeZip(entries) {
     lh.setUint32(22, e.size, true);
     lh.setUint16(26, name.length, true);
     lh.setUint16(28, 0, true);
-    parts.push(lh.buffer, name, e.blob);
+    parts.push(lh.buffer, name, e.bytes);
 
     const ch = new DataView(new ArrayBuffer(46));
     ch.setUint32(0, 0x02014b50, true);
@@ -153,26 +180,49 @@ export function slugify(s) {
 
 /**
  * Splits a gallery into zip files of at most `maxBytes` each (the iPad 6th
- * gen has 2 GB of memory, so smaller parts are safer to share).
+ * gen has 2 GB of memory, so smaller parts are safer to share). Every
+ * picture is read and checked first; damaged ones are left out and counted.
  */
-export function buildZips(shots, eventName, maxBytes = 150 * 1024 * 1024) {
+export async function buildZips(shots, eventName, maxBytes = 100 * 1024 * 1024, onProgress = () => {}) {
   const slug = slugify(eventName);
   const groups = [];
-  let cur = [], size = 0;
-  shots.forEach((s, i) => {
-    if (cur.length && size + s.size > maxBytes) { groups.push(cur); cur = []; size = 0; }
+  let cur = [], size = 0, bad = 0;
+  for (let i = 0; i < shots.length; i++) {
+    const s = shots[i];
+    const bytes = await readShot(s);
+    onProgress((i + 1) / shots.length);
+    if (!bytes) { bad++; continue; }
+    if (cur.length && size + bytes.length > maxBytes) { groups.push(cur); cur = []; size = 0; }
     const d = new Date(s.createdAt);
     const hhmm = `${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
     cur.push({
       name: `${slug}/${String(i + 1).padStart(3, '0')}-${hhmm}-${s.format === 'gif' ? 'boomerang.gif' : 'photo.jpg'}`,
-      blob: s.blob, size: s.size, crc: s.crc, date: s.createdAt,
+      bytes, size: bytes.length, crc: s.crc ?? crc32(bytes), date: s.createdAt,
     });
-    size += s.size;
-  });
+    size += bytes.length;
+  }
   if (cur.length) groups.push(cur);
-  return groups.map((g, i) => {
+  const zips = groups.map((g, i) => {
     const blob = makeZip(g);
     const suffix = groups.length > 1 ? `-part${i + 1}of${groups.length}` : '';
     return { file: new File([blob], `${slug}${suffix}.zip`, { type: 'application/zip' }), count: g.length, size: blob.size };
   });
+  return { zips, bad };
+}
+
+/** The pictures as separate files, in groups (for "Save to Photos" / AirDrop). */
+export async function buildPhotoGroups(shots, eventName, perGroup = 20) {
+  const slug = slugify(eventName);
+  const files = [];
+  let bad = 0;
+  for (let i = 0; i < shots.length; i++) {
+    const s = shots[i];
+    const bytes = await readShot(s);
+    if (!bytes) { bad++; continue; }
+    const ext = s.format === 'gif' ? 'gif' : 'jpg';
+    files.push(new File([bytes], `${slug}-${String(i + 1).padStart(3, '0')}.${ext}`, { type: s.type }));
+  }
+  const groups = [];
+  for (let i = 0; i < files.length; i += perGroup) groups.push(files.slice(i, i + perGroup));
+  return { groups, bad };
 }

@@ -2,7 +2,7 @@ import { FRAMES, getFrame, frameAspect, renderComposite, placeholderPhotos, CW, 
 import { iconSVG, wordmarkSVG, lockupSVG } from './logo.js';
 import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
 import qrcode from './vendor/qrcode.mjs';
-import { addShot, listShots, countShots, deleteShot, deleteEventShots, buildZips, slugify } from './gallery.js';
+import { addShot, listShots, countShots, deleteShot, deleteEventShots, buildZips, buildPhotoGroups, shotBlob, thumbBlob, slugify } from './gallery.js';
 
 // ---------- constants ----------
 const SHOTS = 4;
@@ -162,6 +162,20 @@ async function shareFile(file) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return true;
+}
+
+async function shareFiles(files) {
+  try {
+    if (navigator.canShare?.({ files })) {
+      await navigator.share({ files });
+      return true;
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return false;
+    console.error(e);
+  }
+  for (const f of files) await shareFile(f);
   return true;
 }
 
@@ -1162,6 +1176,7 @@ async function renderGallery() {
     if (est?.quota) $('#gl-storage').textContent += `${shots.length ? ' · ' : ''}${fmtMB(est.quota - est.usage)} free for the app`;
   } catch { /* ignore */ }
   $('#gl-zip').disabled = !shots.length;
+  $('#gl-photos').disabled = !shots.length;
   $('#gl-clear').disabled = !shots.length;
   if (store.get('gallerySaveError', 0)) {
     toast('A photo could not be saved to the gallery (iPad storage may be full).', 5000);
@@ -1177,7 +1192,7 @@ async function renderGallery() {
     const img = document.createElement('img');
     img.loading = 'lazy';
     img.alt = '';
-    const url = URL.createObjectURL(s.thumb || s.blob);
+    const url = URL.createObjectURL(thumbBlob(s));
     gallery.urls.push(url);
     img.src = url;
     b.append(img);
@@ -1196,28 +1211,71 @@ async function renderGallery() {
 }
 
 // Building is separate from sharing: iPad only opens the share sheet right
-// after a tap, so the zip is prepared first, then each part gets a button.
-$('#gl-zip').onclick = () => {
+// after a tap, so the files are prepared first, then each part gets a button.
+function badNote(box, bad) {
+  if (!bad) return;
+  const p = document.createElement('p');
+  p.className = 'gl-warn';
+  p.textContent = `${bad} picture${bad === 1 ? ' was' : 's were'} damaged on this iPad and left out.`;
+  box.append(p);
+}
+
+function shareRow(box, labelText, buttonText, share) {
+  const row = document.createElement('div');
+  row.className = 'gl-part';
+  const label = document.createElement('span');
+  label.textContent = labelText;
+  const btn = document.createElement('button');
+  btn.className = 'btn btn-yellow';
+  btn.textContent = buttonText;
+  btn.onclick = async () => { if (await share()) btn.textContent = 'Shared ✓  Again'; };
+  row.append(label, btn);
+  box.append(row);
+}
+
+async function preparing(btn, work) {
   const box = $('#gl-parts');
   box.innerHTML = '';
-  const zips = buildZips(gallery.shots, gallery.ev.name || gallery.ev.title);
-  zips.forEach((z, i) => {
-    const row = document.createElement('div');
-    row.className = 'gl-part';
-    const label = document.createElement('span');
-    label.textContent = `${zips.length > 1 ? `Part ${i + 1} of ${zips.length} · ` : ''}${z.count} files · ${fmtMB(z.size)}`;
-    const btn = document.createElement('button');
-    btn.className = 'btn btn-yellow';
-    btn.textContent = 'AirDrop / Save';
-    btn.onclick = async () => { if (await shareFile(z.file)) btn.textContent = 'Shared ✓  Again'; };
-    row.append(label, btn);
-    box.append(row);
-  });
+  const text = btn.textContent;
+  $('#gl-zip').disabled = $('#gl-photos').disabled = true;
+  btn.textContent = 'Preparing…';
+  try {
+    await work(box, (f) => { btn.textContent = `Preparing… ${Math.round(f * 100)}%`; });
+  } catch (e) {
+    console.error(e);
+    box.innerHTML = '<p class="gl-warn">Could not prepare the files. Close other apps and try again.</p>';
+  } finally {
+    btn.textContent = text;
+    $('#gl-zip').disabled = $('#gl-photos').disabled = !gallery.shots.length;
+  }
+}
+
+$('#gl-zip').onclick = () => preparing($('#gl-zip'), async (box, progress) => {
+  const { zips, bad } = await buildZips(gallery.shots, gallery.ev.name || gallery.ev.title, undefined, progress);
+  badNote(box, bad);
+  zips.forEach((z, i) => shareRow(box,
+    `${zips.length > 1 ? `Part ${i + 1} of ${zips.length} · ` : ''}${z.count} files · ${fmtMB(z.size)}`,
+    'AirDrop / Save', () => shareFile(z.file)));
   const tip = document.createElement('p');
   tip.className = 'muted';
   tip.textContent = 'Tip: choose AirDrop to send it to your Mac or iPhone, or “Save to Files” to keep it on this iPad or in iCloud/Google Drive.';
   box.append(tip);
-};
+});
+
+$('#gl-photos').onclick = () => preparing($('#gl-photos'), async (box) => {
+  const { groups, bad } = await buildPhotoGroups(gallery.shots, gallery.ev.name || gallery.ev.title);
+  badNote(box, bad);
+  let n = 0;
+  groups.forEach((g, i) => {
+    const from = n + 1; n += g.length;
+    shareRow(box, `${groups.length > 1 ? `Group ${i + 1} of ${groups.length} · ` : ''}pictures ${from}–${n}`,
+      'AirDrop / Save', () => shareFiles(g));
+  });
+  const tip = document.createElement('p');
+  tip.className = 'muted';
+  tip.textContent = 'No unzipping needed. AirDrop sends them straight to the Photos app on an iPhone (or Downloads on a Mac), and “Save Images” puts them in this iPad’s Photos.';
+  box.append(tip);
+});
 
 $('#gl-clear').onclick = async () => {
   const n = gallery.shots.length;
@@ -1232,7 +1290,7 @@ $('#gl-back').onclick = () => { releaseGalleryUrls(); showAdmin(); };
 
 function openViewer(shot) {
   gallery.viewing = shot;
-  const url = URL.createObjectURL(shot.blob);
+  const url = URL.createObjectURL(shotBlob(shot));
   $('#vw-img').src = url;
   $('#viewer').hidden = false;
 }
@@ -1248,7 +1306,7 @@ $('#vw-share').onclick = () => {
   const s = gallery.viewing;
   if (!s) return;
   const ext = s.format === 'gif' ? 'gif' : 'jpg';
-  shareFile(new File([s.blob], `pick-a-pic-${slugify(gallery.ev.title)}-${s.id}.${ext}`, { type: s.type }));
+  shareFile(new File([shotBlob(s)], `pick-a-pic-${slugify(gallery.ev.title)}-${s.id}.${ext}`, { type: s.type }));
 };
 $('#vw-delete').onclick = async () => {
   const s = gallery.viewing;

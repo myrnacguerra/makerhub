@@ -17,7 +17,7 @@ A digital photo booth for iPad. Guests take 4 photos, see them in a 2×2 grid, c
 | **Pick your frame** | Only when the event has 2 frames: two big previews, tap one. |
 | **How it works** | Live camera with a yellow framing guide and 4 short steps: fit everyone in the frame, 4 photos with a countdown, look at the camera, pick photo or GIF. Guests tap **I'm ready!** |
 | **Pose** | "Photo 2 of 4", a new pose idea for each shot (*Big smile!*, *Silly faces!*, … *Go wild!*), a big countdown, a flash, then "Nice! ✓". |
-| **Choose** | The finished frame, then **Photo** or **Boomerang GIF**. If turned on, **✎ Add your message** writes a short line (up to 32 characters) on their picture. |
+| **Choose** | The finished frame, then **Photo** or **Boomerang GIF** (one GIF of the whole frame, all 4 photos moving). If turned on, **✎ Add your message** writes a short line (up to 32 characters) on their picture. |
 | **Approve** | The finished photo or GIF, with **Approve**, *Change format* or *Retake*. Retake asks "Retake all 4 photos?" first. |
 | **Take home** | **AirDrop to my phone** with 3 simple steps (or a QR code, if turned on). **Done · next guest** resets the booth. |
 
@@ -87,7 +87,7 @@ Deploy it to any Node host with persistent storage (Render, Railway, Fly.io…):
 - Guests' iPhones need AirDrop set to **Everyone for 10 minutes** (Control Center → AirDrop). Android phones can't receive AirDrop; the share sheet can still send by Mail or Messages if the iPad is signed in to them.
 - **Use the app from the Home Screen icon**, not a Safari tab: Safari may clear a website's saved data after 7 days without visits, but not for Home Screen apps. Still, download each event's gallery soon after the event.
 - QR codes need internet at the venue. Without it, AirDrop still works.
-- Photos are 960×1200 per shot; the grid is 1200×1600 JPEG; the GIF is 480×640.
+- Photos are 960×1200 per shot; the grid is 1200×1600 JPEG; the GIF is one 720×960 boomerang of the whole frame, with all 4 photos moving together.
 
 ## Files
 

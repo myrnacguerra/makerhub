@@ -1,4 +1,4 @@
-import { FRAMES, getFrame, frameAspect, renderComposite, renderSingle, placeholderPhotos, CW, CH } from './frames.js';
+import { FRAMES, getFrame, frameAspect, renderComposite, placeholderPhotos, CW, CH } from './frames.js';
 import { iconSVG, wordmarkSVG, lockupSVG } from './logo.js';
 import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
 import qrcode from './vendor/qrcode.mjs';
@@ -9,7 +9,7 @@ const SHOTS = 4;
 const PHOTO_LONG = 1200;                    // long side of each still photo
 const BURST = 8, BURST_MS = 90;             // boomerang burst after each shot
 const BURST_LONG = 600;
-const GIF_W = 480, GIF_H = 640, GIF_DELAY = 70;
+const GIF_W = 720, GIF_H = 960, GIF_DELAY = 80, GIF_HOLD = 240;
 const PBKDF2_ITER = 150000;
 
 // ---------- tiny helpers ----------
@@ -946,35 +946,36 @@ async function choose(format) {
   }
 }
 
+/**
+ * One GIF of the whole frame: all four pictures move at the same time.
+ * Picture k of the GIF uses moment k of every shot's burst, played forward
+ * then backward (the boomerang), so the GIF looks like the photo, but alive.
+ */
 async function buildBoomerang(onProgress, token) {
   const frame = booth.frame;
   const ev = guestEv();
   const c = document.createElement('canvas');
   c.width = GIF_W; c.height = GIF_H;
   const ctx = c.getContext('2d', { willReadFrequently: true });
-  const total = booth.bursts.reduce((n, b) => n + b.length, 0);
-  let done = 0;
+  const moments = Math.min(...booth.bursts.map((b) => b.length));
   const encoded = [];
-  for (const burst of booth.bursts) {
-    const frames = [];
-    for (const img of burst) {
-      if (token !== booth.token) throw new Cancelled();
-      ctx.setTransform(GIF_W / CW, 0, 0, GIF_H / CH, 0, 0);
-      renderSingle(ctx, img, frame, ev);
-      const { data } = ctx.getImageData(0, 0, GIF_W, GIF_H);
-      const palette = quantize(data, 256);
-      frames.push({ index: applyPalette(data, palette), palette });
-      onProgress((++done / total) * 0.95);
-      await sleep(0);
-    }
-    encoded.push(frames);
+  for (let k = 0; k < moments; k++) {
+    if (token !== booth.token) throw new Cancelled();
+    ctx.setTransform(GIF_W / CW, 0, 0, GIF_H / CH, 0, 0);
+    renderComposite(ctx, booth.bursts.map((burst) => burst[k]), frame, ev);
+    const { data } = ctx.getImageData(0, 0, GIF_W, GIF_H);
+    const palette = quantize(data, 256);
+    encoded.push({ index: applyPalette(data, palette), palette });
+    onProgress(((k + 1) / moments) * 0.9);
+    await sleep(0);
   }
   const gif = GIFEncoder();
-  for (const frames of encoded) {
-    // forward, then backward: the boomerang
-    const seq = [...frames, ...frames.slice(1, -1).reverse()];
-    for (const f of seq) gif.writeFrame(f.index, GIF_W, GIF_H, { palette: f.palette, delay: GIF_DELAY });
-  }
+  const seq = [...encoded, ...encoded.slice(1, -1).reverse()];
+  seq.forEach((f, i) => {
+    // linger a moment at both ends of the movement
+    const hold = i === 0 || i === encoded.length - 1 ? GIF_HOLD : GIF_DELAY;
+    gif.writeFrame(f.index, GIF_W, GIF_H, { palette: f.palette, delay: hold });
+  });
   gif.finish();
   onProgress(1);
   return new Blob([gif.bytes()], { type: 'image/gif' });

@@ -2,7 +2,7 @@
 // works without internet (AirDrop does not need internet). Files are served
 // from the copy right away and refreshed in the background when online, so
 // updates show up the next time the app is opened.
-const CACHE = 'pick-a-pic-v2';
+const CACHE = 'pick-a-pic-v3';
 const CORE = [
   './', 'index.html', 'app.css', 'app.js', 'frames.js', 'logo.js', 'gallery.js',
   'vendor/gifenc.esm.js', 'vendor/qrcode.mjs', 'manifest.webmanifest',

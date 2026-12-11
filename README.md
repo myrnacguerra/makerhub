@@ -8,12 +8,25 @@ A digital photo booth for iPad. Guests take 4 photos, see them in a 2×2 grid, c
 
 1. **Admin lock.** The app always opens on the admin password screen. The first time, you create the password.
 2. **Events.** Create an event with a frame title, a second line (date, hashtag…), 3 or 5 seconds between shots, and one of **10 frame templates**. Live preview as you type.
-3. **Booth mode.** Tap *Start booth*. Guests tap **Tap to start** → countdown → 4 shots (each shot also records a short burst for the boomerang).
-4. **Review.** The 4-photo grid appears. Guests pick **Photo** or **Boomerang GIF**, then **Approve** (or retake).
-5. **Take it home.** A QR code opens a download page on their phone. **AirDrop / Share** opens the iPad share sheet.
-6. **Leave the booth.** Press and hold the **top-left corner for 2 seconds**, then enter the admin password.
+3. **Booth mode.** Tap *Start booth*. The iPad shows the start screen; guests tap anywhere.
 
-The booth returns to the start screen by itself after 60 s without a touch (changeable in Settings).
+### What every guest sees
+
+| Step | Screen |
+| --- | --- |
+| **How it works** | Live camera with a yellow framing guide and 4 short steps: fit everyone in the frame, 4 photos with a countdown, look at the camera, pick photo or GIF. Guests tap **I'm ready!** |
+| **Pose** | "Photo 2 of 4", a new pose idea for each shot (*Big smile!*, *Silly faces!*, … *Go wild!*), a big countdown, a flash, then "Nice! ✓". |
+| **Choose** | The 2×2 grid, then **Photo** or **Boomerang GIF**. |
+| **Approve** | The finished photo or GIF, with **Approve**, *Change format* or *Retake*. Retake asks "Retake all 4 photos?" first. |
+| **Take home** | QR code with 3-step phone instructions, plus **AirDrop / Share**. **Done · next guest** resets the booth. |
+
+Along the way:
+- A **"Look here" arrow** points at the iPad camera (it follows the iPad's rotation).
+- A **step tracker** at the bottom shows Pose → Choose → Approve → Take home.
+- An optional **voice guide** reads each step out loud.
+- If a guest walks away, **"Still there?"** appears 10 seconds before the booth returns to the start screen.
+
+**Leave the booth:** press and hold the **top-left corner for 2 seconds**, then enter the admin password.
 
 ![Frames](docs/frames-preview.png)
 
@@ -46,6 +59,15 @@ Any Node host works (Render, Railway, Fly.io, a VPS…). Use **persistent storag
 3. Allow camera access when asked.
 4. For events, turn on **Guided Access** (Settings → Accessibility → Guided Access, then triple-click the top button in the app) so guests can't leave the app.
 5. Put the iPad on a stand at eye level with good light in front of the guests.
+
+## iPad (6th generation) tips
+
+- **Use it upright (portrait).** The front camera is on the short edge, above the screen. In portrait, guests look at the screen and the camera at the same time. In landscape the camera sits off to the side, so eye contact is worse; the arrow still points the right way.
+- The front camera is 1.2 MP. **Light from the front** (a ring light behind the iPad) makes the biggest difference in photo quality.
+- Update to the latest iPadOS it supports (iPadOS 17) for camera, sharing and screen-awake support.
+- Keep it plugged in. Booth mode keeps the screen awake.
+- Turn the volume up for the countdown beeps and voice guide (Settings in the app can turn either off).
+- A GIF takes a few seconds to build on this iPad; guests see a progress bar.
 
 ## Notes
 

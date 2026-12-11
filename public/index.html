@@ -108,6 +108,17 @@
         <label>Camera<select id="st-camera"><option value="">Front camera (default)</option></select></label>
         <label class="check-row"><input type="checkbox" id="st-mirror"> Mirror photos (like a selfie)</label>
         <label class="check-row"><input type="checkbox" id="st-sound"> Countdown beeps and shutter sound</label>
+        <label class="check-row"><input type="checkbox" id="st-voice"> Voice guide (reads each step out loud)</label>
+        <label>“Look here” arrow points to the camera
+          <select id="st-camhint">
+            <option value="auto">Automatic (iPad built-in camera)</option>
+            <option value="top">Above the screen</option>
+            <option value="left">Left of the screen</option>
+            <option value="right">Right of the screen</option>
+            <option value="bottom">Below the screen</option>
+            <option value="off">Don’t show</option>
+          </select>
+        </label>
       </div>
       <div class="card">
         <h3>Booth</h3>
@@ -139,24 +150,40 @@
       <h1 id="att-title"></h1>
       <p id="att-sub" class="att-sub"></p>
       <button id="att-start" class="btn btn-yellow btn-huge">Tap to start</button>
-      <p class="muted">4 photos · <span id="att-delay">3</span> seconds between shots</p>
+      <p class="muted">4 photos · <span id="att-delay">3</span> seconds between shots · photo or GIF</p>
     </div>
   </section>
 
-  <!-- ================= GUEST: CAPTURE ================= -->
+  <!-- ================= GUEST: HOW-IT-WORKS + CAPTURE ================= -->
   <section id="s-capture" class="screen guest">
-    <div class="capture-layout">
+    <div class="capture-layout" id="cap-layout">
       <div class="cam-wrap">
         <video id="cam" class="cam-video" playsinline muted autoplay></video>
+        <div class="frame-guide" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <div id="cap-msg" class="cap-msg"></div>
         <div id="countdown" class="countdown"></div>
         <div id="flash" class="flash"></div>
       </div>
-      <div class="shots" id="shots">
-        <div class="shot"><span>1</span></div>
-        <div class="shot"><span>2</span></div>
-        <div class="shot"><span>3</span></div>
-        <div class="shot"><span>4</span></div>
+      <div class="cap-side">
+        <div id="intro" class="intro">
+          <h2>Here’s how it works</h2>
+          <ol class="how">
+            <li><b>1</b><span><strong>Fit everyone in the frame</strong>Move closer or step back until all faces are inside.</span></li>
+            <li><b>2</b><span><strong>4 photos · <em id="intro-delay">3</em> seconds each</strong>A countdown appears before every shot. Change your pose each time!</span></li>
+            <li><b>3</b><span><strong>Look at the camera</strong>It’s the little dot <em id="intro-cam-where">above the screen</em>.</span></li>
+            <li><b>4</b><span><strong>Pick a photo or a GIF</strong>Then scan a QR code to take it home.</span></li>
+          </ol>
+          <div class="intro-btns">
+            <button id="intro-cancel" class="btn btn-ghost">Cancel</button>
+            <button id="intro-go" class="btn btn-yellow btn-big">I’m ready!</button>
+          </div>
+        </div>
+        <div class="shots" id="shots">
+          <div class="shot"><span>1</span></div>
+          <div class="shot"><span>2</span></div>
+          <div class="shot"><span>3</span></div>
+          <div class="shot"><span>4</span></div>
+        </div>
       </div>
     </div>
   </section>
@@ -167,7 +194,8 @@
       <div class="out-wrap"><canvas id="rv-canvas" width="1200" height="1600"></canvas></div>
       <div class="result-side">
         <h2>Looking good!</h2>
-        <p class="lead">How do you want it?</p>
+        <p class="lead">How do you want it? Tap one.</p>
+        <div class="choices-row">
         <button id="rv-photo" class="choice">
           <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="6" width="16" height="16" rx="3"/><rect x="26" y="6" width="16" height="16" rx="3"/><rect x="6" y="26" width="16" height="16" rx="3"/><rect x="26" y="26" width="16" height="16" rx="3"/></svg>
           <span><strong>Photo</strong><small>4-picture grid</small></span>
@@ -176,6 +204,7 @@
           <svg viewBox="0 0 48 48" aria-hidden="true"><path class="line" d="M14 16c-5 0-8 4-8 8s3 8 8 8c8 0 12-16 20-16 5 0 8 4 8 8s-3 8-8 8c-8 0-12-16-20-16z"/></svg>
           <span><strong>Boomerang GIF</strong><small>Moves forward &amp; back</small></span>
         </button>
+        </div>
         <button id="rv-retake" class="btn btn-ghost">↺ Retake</button>
       </div>
     </div>
@@ -187,16 +216,18 @@
       <div class="out-wrap">
         <img id="ap-img" alt="Your photo">
         <div id="ap-busy" class="busy" hidden>
-          <p>Making your boomerang…</p>
+          <p>Making your boomerang…<br><small class="muted">This takes a few seconds</small></p>
           <div class="bar"><i id="ap-bar"></i></div>
         </div>
       </div>
       <div class="result-side">
         <h2>Love it?</h2>
-        <p class="lead">Approve it to get your QR code.</p>
+        <p class="lead" id="ap-lead">Tap Approve to get your QR code.</p>
         <button id="ap-ok" class="btn btn-yellow btn-big">Approve ✓</button>
-        <button id="ap-back" class="btn btn-ghost">Change format</button>
-        <button id="ap-retake" class="btn btn-ghost">↺ Retake</button>
+        <div class="btn-row">
+          <button id="ap-back" class="btn btn-ghost">Change format</button>
+          <button id="ap-retake" class="btn btn-ghost">↺ Retake</button>
+        </div>
       </div>
     </div>
   </section>
@@ -211,12 +242,44 @@
           <canvas id="dl-qr" width="480" height="480"></canvas>
           <div id="dl-qr-status" class="qr-status"></div>
         </div>
-        <p class="lead">Scan with your phone camera</p>
+        <ol class="mini-how">
+          <li>Open your phone’s camera</li>
+          <li>Point it at the code</li>
+          <li>Tap the link, then save it</li>
+        </ol>
         <button id="dl-share" class="btn btn-white">AirDrop / Share</button>
-        <button id="dl-done" class="btn btn-yellow">Done</button>
+        <button id="dl-done" class="btn btn-yellow">Done · next guest</button>
       </div>
     </div>
   </section>
+
+  <!-- guest guidance overlays -->
+  <div id="cam-hint" class="cam-hint" aria-hidden="true"><i class="arrow"></i><span>Look here</span></div>
+  <nav id="steps" class="steps" aria-label="Progress">
+    <ol>
+      <li data-step="0"><b>1</b>Pose</li>
+      <li data-step="1"><b>2</b>Choose</li>
+      <li data-step="2"><b>3</b>Approve</li>
+      <li data-step="3"><b>4</b>Take home</li>
+    </ol>
+  </nav>
+  <div id="idle-sheet" class="sheet" hidden>
+    <div class="sheet-card">
+      <h3>Still there?</h3>
+      <p>Going back to the start in <strong id="idle-secs">10</strong> seconds.</p>
+      <button id="idle-stay" class="btn btn-yellow btn-block">I’m still here</button>
+    </div>
+  </div>
+  <div id="confirm-sheet" class="sheet" hidden>
+    <div class="sheet-card">
+      <h3 id="cf-title"></h3>
+      <p id="cf-text"></p>
+      <div class="row">
+        <button id="cf-no" class="btn btn-ghost"></button>
+        <button id="cf-yes" class="btn btn-yellow"></button>
+      </div>
+    </div>
+  </div>
 
   <div id="exit-hot" aria-hidden="true"><i></i></div>
 

@@ -24,7 +24,7 @@ const store = {
 
 let events = store.get('events', []);
 const settings = Object.assign(
-  { serverUrl: '', uploadKey: '', cameraId: '', mirror: true, sound: true, idleSeconds: 60 },
+  { serverUrl: '', uploadKey: '', cameraId: '', mirror: true, sound: true, voice: true, camHint: 'auto', idleSeconds: 60 },
   store.get('settings', {}),
 );
 const saveEvents = () => store.set('events', events);
@@ -40,11 +40,82 @@ function toast(msg, ms = 2800) {
 }
 
 let current = 'lock';
+const STEP_OF = { capture: 0, review: 1, approve: 2, deliver: 3 };
 function show(name) {
   $$('.screen').forEach((s) => s.classList.toggle('active', s.id === 's-' + name));
   current = name;
   document.body.dataset.screen = name;
   booth.lastActivity = Date.now();
+  const step = STEP_OF[name] ?? -1;
+  $$('#steps li').forEach((li) => {
+    const n = +li.dataset.step;
+    li.classList.toggle('now', n === step);
+    li.classList.toggle('done', n < step);
+  });
+}
+
+// ---------- where is the camera? (for the "Look here" arrow) ----------
+// iPad built-in front camera sits on the short edge, above the screen when
+// held upright (home button at the bottom).
+function cameraSide() {
+  if (settings.camHint !== 'auto') return settings.camHint;
+  let a = typeof window.orientation === 'number' ? window.orientation : (screen.orientation?.angle ?? 0);
+  if (a === 270) a = -90;
+  if (a === 90) return 'left';    // turned counter-clockwise: home button on the right
+  if (a === -90) return 'right';  // turned clockwise: home button on the left
+  if (a === 180) return 'bottom';
+  return 'top';
+}
+const CAM_WORDS = { top: 'above the screen', bottom: 'below the screen', left: 'to the left of the screen', right: 'to the right of the screen', off: 'on the iPad' };
+function updateCamHint() {
+  const side = cameraSide();
+  document.body.dataset.cam = side;
+  $('#intro-cam-where').textContent = CAM_WORDS[side] || CAM_WORDS.top;
+}
+window.addEventListener('orientationchange', () => setTimeout(updateCamHint, 200));
+window.addEventListener('resize', updateCamHint);
+
+// ---------- voice guide ----------
+const voice = {
+  ok: 'speechSynthesis' in window,
+  unlock() {
+    // iOS only allows speech after a tap; speak a silent word on the first tap.
+    if (!this.ok || this.unlocked) return;
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+    this.unlocked = true;
+  },
+  say(text) {
+    if (!this.ok || !settings.voice || !document.body.classList.contains('booth')) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US';
+    u.rate = 1.05;
+    speechSynthesis.speak(u);
+  },
+  stop() { if (this.ok) speechSynthesis.cancel(); },
+};
+
+// ---------- guest sheets ----------
+function confirmSheet({ title, text, yes, no }) {
+  const sheet = $('#confirm-sheet');
+  $('#cf-title').textContent = title;
+  $('#cf-text').textContent = text;
+  $('#cf-yes').textContent = yes;
+  $('#cf-no').textContent = no;
+  sheet.hidden = false;
+  return new Promise((resolve) => {
+    const done = (v) => { sheet.hidden = true; $('#cf-yes').onclick = $('#cf-no').onclick = null; resolve(v); };
+    $('#cf-yes').onclick = () => done(true);
+    $('#cf-no').onclick = () => done(false);
+    sheet.dismiss = () => done(false);
+  });
+}
+function closeSheets() {
+  const cf = $('#confirm-sheet');
+  if (!cf.hidden) cf.dismiss?.();
+  $('#idle-sheet').hidden = true;
 }
 
 function mountLogos() {
@@ -283,6 +354,8 @@ async function showSettings() {
   $('#st-key').value = settings.uploadKey;
   $('#st-mirror').checked = settings.mirror;
   $('#st-sound').checked = settings.sound;
+  $('#st-voice').checked = settings.voice;
+  $('#st-camhint').value = settings.camHint;
   $('#st-idle').value = settings.idleSeconds;
   $('#st-test-out').textContent = '';
   $('#st-pw-msg').textContent = '';
@@ -318,6 +391,8 @@ $('#st-key').addEventListener('change', (e) => { settings.uploadKey = e.target.v
 $('#st-camera').addEventListener('change', (e) => { settings.cameraId = e.target.value; saveSettings(); });
 $('#st-mirror').addEventListener('change', (e) => { settings.mirror = e.target.checked; saveSettings(); });
 $('#st-sound').addEventListener('change', (e) => { settings.sound = e.target.checked; saveSettings(); });
+$('#st-voice').addEventListener('change', (e) => { settings.voice = e.target.checked; saveSettings(); });
+$('#st-camhint').addEventListener('change', (e) => { settings.camHint = e.target.value; saveSettings(); updateCamHint(); });
 $('#st-idle').addEventListener('change', (e) => {
   settings.idleSeconds = Math.min(600, Math.max(20, +e.target.value || 60));
   e.target.value = settings.idleSeconds;
@@ -459,6 +534,7 @@ async function startBooth(ev) {
   }
   document.body.classList.add('booth');
   document.body.classList.toggle('mirror', settings.mirror);
+  updateCamHint();
   requestWakeLock();
   const el = document.documentElement;
   try { (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {}); } catch { /* ignore */ }
@@ -467,6 +543,8 @@ async function startBooth(ev) {
 
 function exitBooth() {
   booth.token++;
+  voice.stop();
+  closeSheets();
   stopCamera();
   booth.wakeLock?.release?.().catch(() => {});
   booth.wakeLock = null;
@@ -478,6 +556,8 @@ function exitBooth() {
 
 function showAttract() {
   booth.token++;
+  voice.stop();
+  closeSheets();
   clearResult();
   const ev = booth.ev;
   $('#att-title').textContent = ev.title || '';
@@ -495,7 +575,13 @@ function clearResult() {
   booth.bursts = [];
 }
 
-$('#att-start').onclick = () => { audio.unlock(); runSession(); };
+// The whole start screen is one big button.
+$('#s-attract').addEventListener('click', () => {
+  if (current !== 'attract') return;
+  audio.unlock();
+  voice.unlock();
+  openIntro();
+});
 
 function resetShots() {
   $$('#shots .shot').forEach((s, i) => {
@@ -519,15 +605,30 @@ function setShotThumb(i, photo) {
   s.append(c);
 }
 
-function capMsg(text) {
+function capMsg(label, prompt, nice = false) {
   const el = $('#cap-msg');
   el.innerHTML = '';
-  if (text) {
-    const s = document.createElement('span');
-    s.textContent = text;
-    el.append(s);
+  if (label) {
+    const l = document.createElement('div');
+    l.className = 'cap-label';
+    l.textContent = label;
+    el.append(l);
+  }
+  if (prompt) {
+    const p = document.createElement('div');
+    p.className = 'cap-prompt' + (nice ? ' nice' : '');
+    p.textContent = prompt;
+    el.append(p);
   }
 }
+
+// A different pose idea for every photo keeps groups moving.
+const POSES = ['Silly faces!', 'Strike a pose!', 'Look surprised!', 'Group hug!', 'Point at the camera!', 'Blow a kiss!', 'Show your best dance move!', 'Peace signs!', 'Act cool!', 'Big laugh!'];
+function posePlan() {
+  const middle = [...POSES].sort(() => Math.random() - 0.5).slice(0, SHOTS - 2);
+  return ['Big smile!', ...middle, 'Go wild!'];
+}
+const NUM_WORDS = ['one', 'two', 'three', 'four'];
 
 async function waitVideo(check) {
   const v = $('#cam');
@@ -571,28 +672,51 @@ function flash() {
   f.classList.add('go');
 }
 
-async function runSession() {
+// Step 1 for every new guest: live camera with a framing guide and a short
+// "how it works", then "I'm ready!".
+function openIntro() {
+  booth.token++;
+  clearResult();
+  resetShots();
+  capMsg('');
+  $('#countdown').textContent = '';
+  $('#intro-delay').textContent = booth.ev.delay || 3;
+  updateCamHint();
+  $('#cap-layout').classList.add('intro-mode');
+  show('capture');
+  voice.say('Welcome! Get everyone inside the yellow frame, then tap I’m ready.');
+}
+
+$('#intro-go').onclick = () => runShots();
+$('#intro-cancel').onclick = () => showAttract();
+
+async function runShots() {
   const token = ++booth.token;
   const check = () => { if (token !== booth.token) throw new Cancelled(); };
   clearResult();
   resetShots();
   capMsg('');
   $('#countdown').textContent = '';
+  $('#cap-layout').classList.remove('intro-mode');
   show('capture');
   const delay = booth.ev.delay || 3;
+  const poses = posePlan();
   try {
     await waitVideo(check);
     for (let i = 0; i < SHOTS; i++) {
       markShot(i);
-      capMsg(i === 0 ? 'Get ready!' : i === SHOTS - 1 ? 'Last one!' : 'Strike a new pose!');
+      const label = `Photo ${i + 1} of ${SHOTS}`;
+      capMsg(label, poses[i]);
+      voice.say(`Photo ${NUM_WORDS[i]}. ${poses[i]}`);
+      await sleep(i === 0 ? 1600 : 1300);
+      check();
       await countdown(delay, check);
-      capMsg('');
       const photo = grabFrame(PHOTO_W, PHOTO_H);
       flash();
       audio.shutter();
       booth.photos.push(photo);
       setShotThumb(i, photo);
-      // short burst for the boomerang GIF
+      // short burst for the boomerang GIF: guests hold still-ish for a moment
       const burst = [grabFrame(BURST_W, BURST_H)];
       for (let f = 1; f < BURST; f++) {
         await sleep(BURST_MS);
@@ -600,7 +724,8 @@ async function runSession() {
         burst.push(grabFrame(BURST_W, BURST_H));
       }
       booth.bursts.push(burst);
-      await sleep(400);
+      capMsg(label, i === SHOTS - 1 ? 'All done!' : 'Nice! ✓', true);
+      await sleep(700);
       check();
     }
     showReview();
@@ -612,15 +737,25 @@ async function runSession() {
   }
 }
 
+async function askRetake() {
+  const yes = await confirmSheet({
+    title: 'Retake all 4 photos?',
+    text: 'These photos will be deleted and we’ll start a new countdown.',
+    yes: 'Yes, retake', no: 'Keep these',
+  });
+  if (yes) runShots();
+}
+
 // ---------- review / choose ----------
 function showReview() {
   const c = $('#rv-canvas');
   renderComposite(c.getContext('2d'), booth.photos, getFrame(booth.ev.frameId), booth.ev);
   show('review');
+  voice.say('Looking good! Do you want a photo, or a boomerang GIF? Tap one.');
 }
 
-$('#rv-retake').onclick = () => runSession();
-$('#ap-retake').onclick = () => runSession();
+$('#rv-retake').onclick = askRetake;
+$('#ap-retake').onclick = askRetake;
 $('#ap-back').onclick = () => { booth.token++; show('review'); };
 $('#rv-photo').onclick = () => choose('photo');
 $('#rv-gif').onclick = () => choose('gif');
@@ -636,6 +771,9 @@ async function choose(format) {
   $('#ap-ok').disabled = true;
   $('#ap-busy').hidden = format !== 'gif';
   $('#ap-bar').style.width = '0%';
+  $('#ap-lead').textContent = format === 'gif'
+    ? 'Here’s your boomerang. Tap Approve to get your QR code.'
+    : 'Here’s your photo. Tap Approve to get your QR code.';
   show('approve');
   try {
     const blob = format === 'photo'
@@ -647,6 +785,7 @@ async function choose(format) {
     img.src = booth.objUrl;
     $('#ap-busy').hidden = true;
     $('#ap-ok').disabled = false;
+    voice.say('Love it? Tap approve. Or go back to change it.');
   } catch (e) {
     if (e instanceof Cancelled) return;
     console.error(e);
@@ -738,10 +877,12 @@ $('#ap-ok').onclick = async () => {
     if (token !== booth.token) return;
     drawQR(qr, url);
     status.textContent = '';
+    voice.say('Scan the code with your phone camera to take it home. Or tap AirDrop.');
   } catch (e) {
     console.error(e);
     if (token !== booth.token) return;
     status.textContent = 'QR code isn’t available right now. Use AirDrop / Share instead.';
+    voice.say('Tap AirDrop to send it to your phone.');
   }
 };
 
@@ -765,12 +906,25 @@ $('#dl-done').onclick = showAttract;
 
 // ---------- idle timeout ----------
 ['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, () => { booth.lastActivity = Date.now(); }, true));
+const WARN_MS = 10000;
 setInterval(() => {
-  if (!document.body.classList.contains('booth')) return;
-  if (!['review', 'approve', 'deliver'].includes(current)) return;
-  if ($('#pw-dialog').open) return;
-  if (Date.now() - booth.lastActivity > settings.idleSeconds * 1000) showAttract();
-}, 1000);
+  const sheet = $('#idle-sheet');
+  const guestWaiting = ['review', 'approve', 'deliver'].includes(current)
+    || (current === 'capture' && $('#cap-layout').classList.contains('intro-mode'));
+  if (!document.body.classList.contains('booth') || !guestWaiting || $('#pw-dialog').open) {
+    sheet.hidden = true;
+    return;
+  }
+  const left = settings.idleSeconds * 1000 - (Date.now() - booth.lastActivity);
+  if (left <= 0) { showAttract(); return; }
+  if (left <= WARN_MS) {
+    $('#idle-secs').textContent = Math.ceil(left / 1000);
+    sheet.hidden = false;
+  } else {
+    sheet.hidden = true;
+  }
+}, 250);
+$('#idle-stay').onclick = () => { booth.lastActivity = Date.now(); $('#idle-sheet').hidden = true; };
 
 // ---------- hidden exit: hold top-left corner for 2 s ----------
 const hot = $('#exit-hot');

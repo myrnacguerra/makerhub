@@ -889,6 +889,8 @@ function gray(img) {
   return g;
 }
 const prep = (frame, img) => (frame.filter === 'bw' ? gray(img) : img);
+/** The photo as this frame shows it (black & white frames turn it grey). */
+export const prepPhoto = prep;
 
 // Backgrounds never change, so each one is drawn once and reused (this keeps
 // GIF making quick on older iPads).

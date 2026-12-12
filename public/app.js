@@ -1,5 +1,5 @@
-import { FRAMES, getFrame, frameAspect, renderComposite, placeholderPhotos, CW, CH } from './frames.js';
-import { iconSVG, wordmarkSVG, lockupSVG } from './logo.js';
+import { FRAMES, getFrame, frameAspect, renderComposite, placeholderPhotos, prepPhoto, CW, CH } from './frames.js';
+import { iconSVG, wordmarkSVG, lockupSVG, drawWordmark } from './logo.js';
 import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
 import qrcode from './vendor/qrcode.mjs';
 import { addShot, listShots, countShots, deleteShot, deleteEventShots, buildZips, buildPhotoGroups, shotBlob, thumbBlob, slugify } from './gallery.js';
@@ -7,9 +7,8 @@ import { addShot, listShots, countShots, deleteShot, deleteEventShots, buildZips
 // ---------- constants ----------
 const SHOTS = 4;
 const PHOTO_LONG = 1200;                    // long side of each still photo
-const BURST = 8, BURST_MS = 90;             // boomerang burst after each shot
-const BURST_LONG = 600;
-const GIF_W = 720, GIF_H = 960, GIF_DELAY = 80, GIF_HOLD = 240;
+const GIF_LONG = 960;                       // long side of the GIF (the whole camera view)
+const GIF_STEP = 400;                       // ms each photo shows in the stop-motion GIF
 const PBKDF2_ITER = 150000;
 
 // ---------- tiny helpers ----------
@@ -588,7 +587,7 @@ class Cancelled extends Error {}
 const booth = {
   ev: null, stream: null, wakeLock: null, token: 0,
   frame: null, note: '',
-  photos: [], bursts: [], format: null, blob: null, objUrl: null,
+  photos: [], wides: [], format: null, blob: null, objUrl: null,
   lastActivity: Date.now(),
 };
 
@@ -685,7 +684,7 @@ function clearResult() {
   booth.format = null;
   booth.note = '';
   booth.photos = [];
-  booth.bursts = [];
+  booth.wides = [];
 }
 
 // The whole start screen is one big button.
@@ -794,6 +793,11 @@ async function countdown(n, check) {
 function grabFrame(w, h) {
   const v = $('#cam');
   const vw = v.videoWidth, vh = v.videoHeight;
+  if (!w) {
+    // whole camera view, uncropped, for the stop-motion GIF
+    const k = GIF_LONG / Math.max(vw, vh);
+    w = Math.round(vw * k); h = Math.round(vh * k);
+  }
   const target = w / h;
   let sw = vw, sh = vh;
   if (vw / vh > target) sw = vh * target; else sh = vw / target;
@@ -844,7 +848,6 @@ async function runShots() {
   const ar = frameAspect(booth.frame);
   const size = (long) => (ar < 1 ? [Math.round(long * ar), long] : [long, Math.round(long / ar)]);
   const [PHOTO_W, PHOTO_H] = size(PHOTO_LONG);
-  const [BURST_W, BURST_H] = size(BURST_LONG);
   try {
     await waitVideo(check);
     for (let i = 0; i < SHOTS; i++) {
@@ -860,14 +863,7 @@ async function runShots() {
       audio.shutter();
       booth.photos.push(photo);
       setShotThumb(i, photo);
-      // short burst for the boomerang GIF: guests hold still-ish for a moment
-      const burst = [grabFrame(BURST_W, BURST_H)];
-      for (let f = 1; f < BURST; f++) {
-        await sleep(BURST_MS);
-        check();
-        burst.push(grabFrame(BURST_W, BURST_H));
-      }
-      booth.bursts.push(burst);
+      booth.wides.push(grabFrame()); // same moment, whole camera view, for the GIF
       capMsg(label, i === SHOTS - 1 ? 'All done!' : 'Nice! ✓', true);
       await sleep(700);
       check();
@@ -917,7 +913,7 @@ function showReview() {
   renderComposite(c.getContext('2d'), booth.photos, booth.frame, guestEv());
   updateNoteButton();
   show('review');
-  voice.say('Looking good! Do you want a photo, or a boomerang GIF? Tap one.');
+  voice.say('Looking good! Do you want a photo, or a GIF? Tap one.');
 }
 
 $('#rv-retake').onclick = askRetake;
@@ -937,14 +933,16 @@ async function choose(format) {
   $('#ap-ok').disabled = true;
   $('#ap-busy').hidden = format !== 'gif';
   $('#ap-bar').style.width = '0%';
+  const w0 = booth.wides[0];
+  $('#s-approve .out-wrap').style.setProperty('--oar', format === 'gif' && w0 ? (w0.width / w0.height).toFixed(4) : '0.75');
   $('#ap-lead').textContent = format === 'gif'
-    ? `Here’s your boomerang. Tap Approve ${settings.delivery === 'qr' ? 'to get your QR code' : 'to send it to your phone'}.`
+    ? `Here’s your GIF. Tap Approve ${settings.delivery === 'qr' ? 'to get your QR code' : 'to send it to your phone'}.`
     : `Here’s your photo. Tap Approve ${settings.delivery === 'qr' ? 'to get your QR code' : 'to send it to your phone'}.`;
   show('approve');
   try {
     const blob = format === 'photo'
       ? await new Promise((res) => $('#rv-canvas').toBlob(res, 'image/jpeg', 0.92))
-      : await buildBoomerang((p) => { $('#ap-bar').style.width = Math.round(p * 100) + '%'; }, token);
+      : await buildStopMotion((p) => { $('#ap-bar').style.width = Math.round(p * 100) + '%'; }, token);
     if (token !== booth.token) return;
     booth.blob = blob;
     booth.objUrl = URL.createObjectURL(blob);
@@ -961,38 +959,55 @@ async function choose(format) {
 }
 
 /**
- * One GIF of the whole frame: all four pictures move at the same time.
- * Picture k of the GIF uses moment k of every shot's burst, played forward
- * then backward (the boomerang), so the GIF looks like the photo, but alive.
+ * Stop-motion GIF: the 4 photos, full size (the whole camera view), one
+ * after another with quick cuts, looping forever. The event name and logo
+ * sit small in a corner.
  */
-async function buildBoomerang(onProgress, token) {
+async function buildStopMotion(onProgress, token) {
   const frame = booth.frame;
   const ev = guestEv();
+  const first = booth.wides[0];
+  const W = first.width, H = first.height;
   const c = document.createElement('canvas');
-  c.width = GIF_W; c.height = GIF_H;
+  c.width = W; c.height = H;
   const ctx = c.getContext('2d', { willReadFrequently: true });
-  const moments = Math.min(...booth.bursts.map((b) => b.length));
-  const encoded = [];
-  for (let k = 0; k < moments; k++) {
+  const gif = GIFEncoder();
+  for (let k = 0; k < booth.wides.length; k++) {
     if (token !== booth.token) throw new Cancelled();
-    ctx.setTransform(GIF_W / CW, 0, 0, GIF_H / CH, 0, 0);
-    renderComposite(ctx, booth.bursts.map((burst) => burst[k]), frame, ev);
-    const { data } = ctx.getImageData(0, 0, GIF_W, GIF_H);
+    ctx.drawImage(prepPhoto(frame, booth.wides[k]), 0, 0, W, H);
+    drawGifLabel(ctx, W, H, ev);
+    const { data } = ctx.getImageData(0, 0, W, H);
     const palette = quantize(data, 256);
-    encoded.push({ index: applyPalette(data, palette), palette });
-    onProgress(((k + 1) / moments) * 0.9);
+    gif.writeFrame(applyPalette(data, palette), W, H, { palette, delay: GIF_STEP });
+    onProgress((k + 1) / booth.wides.length);
     await sleep(0);
   }
-  const gif = GIFEncoder();
-  const seq = [...encoded, ...encoded.slice(1, -1).reverse()];
-  seq.forEach((f, i) => {
-    // linger a moment at both ends of the movement
-    const hold = i === 0 || i === encoded.length - 1 ? GIF_HOLD : GIF_DELAY;
-    gif.writeFrame(f.index, GIF_W, GIF_H, { palette: f.palette, delay: hold });
-  });
   gif.finish();
-  onProgress(1);
   return new Blob([gif.bytes()], { type: 'image/gif' });
+}
+
+function drawGifLabel(ctx, W, H, ev) {
+  const u = Math.max(W, H) / 960;
+  const pad = 22 * u;
+  const name = (ev.note || ev.title || '').trim();
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.55)';
+  ctx.shadowBlur = 10 * u;
+  const markH = 22 * u;
+  let y = H - pad - markH;
+  if (name) {
+    ctx.font = `700 ${Math.round(30 * u)}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    let text = name;
+    while (ctx.measureText(text).width > W * 0.6 && text.length > 4) text = text.slice(0, -2).trimEnd() + '…';
+    ctx.fillText(text, W - pad, y - 6 * u);
+  }
+  // wordmark, right-aligned under the name
+  const wordW = markH * (608 / 136);
+  drawWordmark(ctx, W - pad - wordW / 2, y, markH);
+  ctx.restore();
 }
 
 // ---------- deliver ----------

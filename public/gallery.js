@@ -196,7 +196,7 @@ export async function buildZips(shots, eventName, maxBytes = 100 * 1024 * 1024, 
     const d = new Date(s.createdAt);
     const hhmm = `${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
     cur.push({
-      name: `${slug}/${String(i + 1).padStart(3, '0')}-${hhmm}-${s.format === 'gif' ? 'boomerang.gif' : 'photo.jpg'}`,
+      name: `${slug}/${String(i + 1).padStart(3, '0')}-${hhmm}-${s.format === 'gif' ? 'animated.gif' : 'photo.jpg'}`,
       bytes, size: bytes.length, crc: s.crc ?? crc32(bytes), date: s.createdAt,
     });
     size += bytes.length;

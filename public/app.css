@@ -197,6 +197,7 @@ body[data-screen="capture"][data-cam="right"] .capture-layout { padding-right: c
 /* ---------- guest: results ---------- */
 .result-layout { height: calc(100% - var(--stepsH)); display: flex; align-items: center; justify-content: center; gap: 40px; padding: 24px; }
 .out-wrap { position: relative; flex: none; height: min(100%, calc((100vw - 440px) * 1.333)); aspect-ratio: 3 / 4; }
+#s-approve .out-wrap { --oar: .75; aspect-ratio: var(--oar); height: min(100%, calc((100vw - 440px) / var(--oar))); max-width: calc(100vw - 440px); }
 .out-wrap canvas, .out-wrap img { width: 100%; height: 100%; object-fit: contain; border-radius: 10px; box-shadow: 0 24px 70px rgba(0,0,0,.7); display: block; background: #1a1a1a; }
 .result-side { position: relative; z-index: 1; width: 340px; display: flex; flex-direction: column; gap: 12px; }
 .result-side h2 { font-size: 40px; font-weight: 900; }
@@ -223,6 +224,7 @@ body[data-screen="capture"][data-cam="right"] .capture-layout { padding-right: c
 @media (orientation: portrait) {
   .result-layout { flex-direction: column; gap: 20px; }
   .out-wrap { height: auto; width: min(88vw, calc((var(--vh) - var(--stepsH) - 360px) * .75)); }
+  #s-approve .out-wrap { width: min(88vw, calc((var(--vh) - var(--stepsH) - 360px) * var(--oar))); }
   .result-side { width: min(640px, 92vw); }
   .result-side h2 { font-size: 32px; text-align: center; }
   .result-side .lead { text-align: center; margin: 0; }

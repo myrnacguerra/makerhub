@@ -87,7 +87,7 @@ Deploy it to any Node host with persistent storage (Render, Railway, Fly.io…):
 - Guests' iPhones need AirDrop set to **Everyone for 10 minutes** (Control Center → AirDrop). Android phones can't receive AirDrop; the share sheet can still send by Mail or Messages if the iPad is signed in to them.
 - **Use the app from the Home Screen icon**, not a Safari tab: Safari may clear a website's saved data after 7 days without visits, but not for Home Screen apps. Still, download each event's gallery soon after the event.
 - QR codes need internet at the venue. Without it, AirDrop still works.
-- Photos are 960×1200 per shot; the grid is 1200×1600 JPEG; the GIF is a 960-pixel stop-motion of the 4 photos (the whole camera view, 0.4 s each, looping), with the event name and logo small in the corner. Change `GIF_STEP` in `public/app.js` to make it faster or slower.
+- Photos are 960×1200 per shot; the grid is 1200×1600 JPEG; the GIF is a 960-pixel stop-motion of the 4 photos (same shape as the photos in the chosen frame: tall or wide; 0.4 s each, looping), with the event name and logo small in the corner. Change `GIF_STEP` in `public/app.js` to make it faster or slower.
 
 ## Files
 

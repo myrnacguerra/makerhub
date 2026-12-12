@@ -7,7 +7,7 @@ import { addShot, listShots, countShots, deleteShot, deleteEventShots, buildZips
 // ---------- constants ----------
 const SHOTS = 4;
 const PHOTO_LONG = 1200;                    // long side of each still photo
-const GIF_LONG = 960;                       // long side of the GIF (the whole camera view)
+const GIF_LONG = 960;                       // long side of the GIF
 const GIF_STEP = 400;                       // ms each photo shows in the stop-motion GIF
 const PBKDF2_ITER = 150000;
 
@@ -587,7 +587,7 @@ class Cancelled extends Error {}
 const booth = {
   ev: null, stream: null, wakeLock: null, token: 0,
   frame: null, note: '',
-  photos: [], wides: [], format: null, blob: null, objUrl: null,
+  photos: [], format: null, blob: null, objUrl: null,
   lastActivity: Date.now(),
 };
 
@@ -684,7 +684,6 @@ function clearResult() {
   booth.format = null;
   booth.note = '';
   booth.photos = [];
-  booth.wides = [];
 }
 
 // The whole start screen is one big button.
@@ -793,11 +792,6 @@ async function countdown(n, check) {
 function grabFrame(w, h) {
   const v = $('#cam');
   const vw = v.videoWidth, vh = v.videoHeight;
-  if (!w) {
-    // whole camera view, uncropped, for the stop-motion GIF
-    const k = GIF_LONG / Math.max(vw, vh);
-    w = Math.round(vw * k); h = Math.round(vh * k);
-  }
   const target = w / h;
   let sw = vw, sh = vh;
   if (vw / vh > target) sw = vh * target; else sh = vw / target;
@@ -863,7 +857,6 @@ async function runShots() {
       audio.shutter();
       booth.photos.push(photo);
       setShotThumb(i, photo);
-      booth.wides.push(grabFrame()); // same moment, whole camera view, for the GIF
       capMsg(label, i === SHOTS - 1 ? 'All done!' : 'Nice! ✓', true);
       await sleep(700);
       check();
@@ -933,8 +926,8 @@ async function choose(format) {
   $('#ap-ok').disabled = true;
   $('#ap-busy').hidden = format !== 'gif';
   $('#ap-bar').style.width = '0%';
-  const w0 = booth.wides[0];
-  $('#s-approve .out-wrap').style.setProperty('--oar', format === 'gif' && w0 ? (w0.width / w0.height).toFixed(4) : '0.75');
+  const p0 = booth.photos[0];
+  $('#s-approve .out-wrap').style.setProperty('--oar', format === 'gif' && p0 ? (p0.width / p0.height).toFixed(4) : '0.75');
   $('#ap-lead').textContent = format === 'gif'
     ? `Here’s your GIF. Tap Approve ${settings.delivery === 'qr' ? 'to get your QR code' : 'to send it to your phone'}.`
     : `Here’s your photo. Tap Approve ${settings.delivery === 'qr' ? 'to get your QR code' : 'to send it to your phone'}.`;
@@ -959,27 +952,29 @@ async function choose(format) {
 }
 
 /**
- * Stop-motion GIF: the 4 photos, full size (the whole camera view), one
- * after another with quick cuts, looping forever. The event name and logo
+ * Stop-motion GIF: the 4 photos, one after another with quick cuts, looping
+ * forever. Same shape as the photos in the frame: wide photo boxes give a
+ * wide GIF, tall ones a tall GIF. The event name and logo
  * sit small in a corner.
  */
 async function buildStopMotion(onProgress, token) {
   const frame = booth.frame;
   const ev = guestEv();
-  const first = booth.wides[0];
-  const W = first.width, H = first.height;
+  const shots = booth.photos;
+  const k0 = Math.min(1, GIF_LONG / Math.max(shots[0].width, shots[0].height));
+  const W = Math.round(shots[0].width * k0), H = Math.round(shots[0].height * k0);
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d', { willReadFrequently: true });
   const gif = GIFEncoder();
-  for (let k = 0; k < booth.wides.length; k++) {
+  for (let k = 0; k < shots.length; k++) {
     if (token !== booth.token) throw new Cancelled();
-    ctx.drawImage(prepPhoto(frame, booth.wides[k]), 0, 0, W, H);
+    ctx.drawImage(prepPhoto(frame, shots[k]), 0, 0, W, H);
     drawGifLabel(ctx, W, H, ev);
     const { data } = ctx.getImageData(0, 0, W, H);
     const palette = quantize(data, 256);
     gif.writeFrame(applyPalette(data, palette), W, H, { palette, delay: GIF_STEP });
-    onProgress((k + 1) / booth.wides.length);
+    onProgress((k + 1) / shots.length);
     await sleep(0);
   }
   gif.finish();

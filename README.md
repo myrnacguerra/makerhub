@@ -1,5 +1,7 @@
 # Pick a Pic
 
+> **New:** a guest version for the App Store and Google Play is in [`mobile/`](mobile/README.md) — free with 3 frames, or Pro for a one-time $12.99.
+
 A digital photo booth for iPad. Guests take 4 photos, see them in a 2×2 grid, choose a **photo** or a **stop-motion GIF**, approve it, then **AirDrop** it to their phone (or, optionally, scan a **QR code**). Every approved photo is also saved in the event's **gallery** on the iPad, which you can download as a zip after the event.
 
 ![Logo](public/assets/logo-lockup-light.png)

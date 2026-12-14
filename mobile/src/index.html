@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0B0B0B">
+  <title>Pick a Pic</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-screen="home">
+
+  <!-- ================= HOME ================= -->
+  <section id="s-home" class="screen active">
+    <header class="top">
+      <div id="logo" class="logo" aria-label="Pick a Pic"></div>
+      <div class="top-right">
+        <span id="pro-badge" class="pro-badge" hidden>PRO</span>
+        <button id="btn-pro" class="btn btn-small btn-yellow">★ Go Pro</button>
+        <button id="btn-about" class="icon-btn" aria-label="About">i</button>
+      </div>
+    </header>
+    <div class="home-main">
+      <div class="preview-wrap">
+        <canvas id="home-canvas" width="600" height="800"></canvas>
+        <span id="home-lock" class="lock-badge" hidden>PRO frame</span>
+      </div>
+      <div class="home-side">
+        <h2 id="frame-name" class="frame-name"></h2>
+        <div id="frame-strip" class="strip" role="list"></div>
+        <div class="opts">
+          <button id="btn-text" class="chip">✎ Your text</button>
+          <div class="seg" id="seg-delay" role="group" aria-label="Timer">
+            <span class="seg-label">Timer</span>
+            <button data-v="3">3s</button><button data-v="5">5s</button>
+          </div>
+        </div>
+        <button id="btn-start" class="btn btn-yellow btn-big">Start</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= CAPTURE ================= -->
+  <section id="s-cap" class="screen">
+    <div class="cap-top">
+      <button id="cap-x" class="icon-btn" aria-label="Cancel">✕</button>
+      <div id="cap-dots" class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <button id="cap-flip" class="icon-btn" aria-label="Switch camera">⇆</button>
+    </div>
+    <div class="cam-stage">
+      <div class="cam-wrap">
+        <video id="cam" playsinline muted autoplay></video>
+        <div id="countdown" class="countdown"></div>
+        <div id="flash" class="flash"></div>
+        <div id="cam-error" class="cam-error" hidden>
+          <p><strong>Camera is off</strong><br>To take photos, allow camera access for Pick a Pic in your device Settings.</p>
+          <button id="cam-retry" class="btn btn-outline">Try again</button>
+        </div>
+      </div>
+    </div>
+    <div class="cap-bottom">
+      <p id="cap-msg" class="cap-msg"></p>
+      <button id="cap-go" class="btn btn-yellow btn-big">I'm ready!</button>
+    </div>
+  </section>
+
+  <!-- ================= REVIEW ================= -->
+  <section id="s-review" class="screen">
+    <div class="result-layout">
+      <div class="out-slot" data-ar="0.75"><div class="out-wrap"><canvas id="rv-canvas" width="1200" height="1600"></canvas></div></div>
+      <div class="result-side">
+        <h2>Looking good!</h2>
+        <p class="lead">How do you want it?</p>
+        <div class="choices">
+          <button id="rv-photo" class="choice"><strong>Photo</strong><small>All 4 in the frame</small></button>
+          <button id="rv-gif" class="choice"><strong>GIF</strong><small>4 photos, stop-motion</small></button>
+        </div>
+        <button id="rv-retake" class="btn btn-ghost">↺ Retake</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= RESULT ================= -->
+  <section id="s-result" class="screen">
+    <div class="result-layout">
+      <div class="out-slot" id="rs-slot" data-ar="0.75">
+        <div class="out-wrap">
+          <img id="rs-img" alt="Your picture">
+          <div id="rs-busy" class="busy" hidden>
+            <p>Making your GIF…</p>
+            <div class="bar"><i id="rs-bar"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="result-side">
+        <h2>Love it?</h2>
+        <p class="lead">Save it to your photos or send it to friends.</p>
+        <button id="rs-save" class="btn btn-yellow btn-big">Save / Share</button>
+        <div class="row">
+          <button id="rs-format" class="btn btn-ghost">Change format</button>
+          <button id="rs-done" class="btn btn-ghost">New photos</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SHEETS ================= -->
+  <div id="pro-sheet" class="sheet" hidden>
+    <div class="sheet-card pro-card" role="dialog" aria-labelledby="pro-h">
+      <button class="sheet-x icon-btn" data-close="pro-sheet" aria-label="Close">✕</button>
+      <p class="kicker">PICK A PIC</p>
+      <h2 id="pro-h">Go <span class="y">Pro</span></h2>
+      <p id="pro-reason" class="pro-reason" hidden></p>
+      <ul class="perks">
+        <li><b>All 15 frames</b><span>Film, polaroid, newspaper, gold and more</span></li>
+        <li><b>Your own text</b><span>Names, dates, hashtags on every picture</span></li>
+        <li><b>No watermark</b><span>Clean photos and GIFs</span></li>
+        <li><b>No ads</b><span>Ever</span></li>
+      </ul>
+      <button id="pro-buy" class="btn btn-yellow btn-big">Unlock Pro forever</button>
+      <p class="fine">One-time purchase. No subscription.</p>
+      <button id="pro-restore" class="btn btn-ghost">Restore purchase</button>
+      <p class="fine links"><a id="pro-privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a id="pro-terms" target="_blank" rel="noopener">Terms of Use</a></p>
+    </div>
+  </div>
+
+  <div id="text-sheet" class="sheet" hidden>
+    <form id="text-form" class="sheet-card" role="dialog" aria-labelledby="tx-h">
+      <h2 id="tx-h">Your text</h2>
+      <label>Big line<input id="tx-title" maxlength="28" placeholder="Sofia's 15" autocomplete="off"></label>
+      <label>Small line<input id="tx-line2" maxlength="32" autocomplete="off"></label>
+      <label class="switch"><input id="tx-logo" type="checkbox"> Show the pick a pic logo</label>
+      <div class="row">
+        <button type="button" class="btn btn-ghost" data-close="text-sheet">Cancel</button>
+        <button type="submit" class="btn btn-yellow">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="about-sheet" class="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-labelledby="ab-h">
+      <button class="sheet-x icon-btn" data-close="about-sheet" aria-label="Close">✕</button>
+      <h2 id="ab-h">About</h2>
+      <p class="muted">Your photos stay on your device. Pick a Pic never uploads them.</p>
+      <p class="links"><a id="about-privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a id="about-support" target="_blank" rel="noopener">Help &amp; contact</a></p>
+      <button id="about-ads" class="btn btn-ghost">Ad privacy choices</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

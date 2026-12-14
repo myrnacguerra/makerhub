@@ -1,0 +1,20 @@
+{
+  "appId": "com.myrnacguerra.pickapic",
+  "appName": "Pick a Pic",
+  "webDir": "www",
+  "backgroundColor": "#0B0B0B",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0B0B0B"
+  },
+  "android": {
+    "backgroundColor": "#0B0B0B"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "backgroundColor": "#0B0B0B",
+      "showSpinner": false
+    }
+  }
+}

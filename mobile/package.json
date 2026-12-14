@@ -1,0 +1,32 @@
+{
+  "name": "pick-a-pic-mobile",
+  "version": "1.0.0",
+  "description": "Pick a Pic for iPhone, iPad and Android (App Store / Google Play).",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --serve",
+    "sync": "node build.mjs && npx cap sync",
+    "ios": "node build.mjs && npx cap sync ios && npx cap open ios",
+    "android": "node build.mjs && npx cap sync android && npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "^9.0.1",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/share": "^9.0.2",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
+    "@revenuecat/purchases-capacitor": "^15.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0",
+    "esbuild": "^0.28.2"
+  }
+}

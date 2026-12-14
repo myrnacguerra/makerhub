@@ -980,6 +980,14 @@ function drawSlot(ctx, frame, img, s, i) {
   ctx.restore();
 }
 
+/** Colors offered for frames (the iPad booth and the phone app use the same list). */
+export const FRAME_COLORS = [
+  ['#FFD400', 'Yellow'], ['#FF8A3D', 'Orange'], ['#E63946', 'Red'], ['#FF5FA2', 'Pink'],
+  ['#F7C6D4', 'Blush'], ['#8E5CF7', 'Purple'], ['#C7B8FF', 'Lilac'], ['#2F5BEA', 'Blue'],
+  ['#4FC3F7', 'Sky'], ['#00A896', 'Teal'], ['#3DDC97', 'Mint'], ['#C9A227', 'Gold'],
+  ['#EADBC2', 'Cream'], ['#FFFFFF', 'White'], ['#0B0B0B', 'Black'],
+];
+
 /** The frame's main color: the one chosen (ev.color), or its original. */
 export function frameColor(frame, ev = {}) {
   return /^#[0-9a-f]{6}$/i.test(ev.color || '') ? ev.color : (frame.color || K);

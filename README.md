@@ -9,7 +9,7 @@ A digital photo booth for iPad. Guests take 4 photos, see them in a 2×2 grid, c
 ## How it works
 
 1. **Admin lock.** The app always opens on the admin password screen. The first time, you create the password.
-2. **Events.** Create an event with a frame title, a second line (date, hashtag…), 3 or 5 seconds between shots, and **1 or 2 of the 15 frame templates**. With 2 frames, each guest picks their favorite. Optionally let guests **add their own message** to their picture. Live preview as you type.
+2. **Events.** Create an event with a frame title, a second line (date, hashtag…), 3 or 5 seconds between shots, and **1 or 2 of the 15 frame templates**. With 2 frames, each guest picks their favorite. Give each frame **its own color** (15 colors or any color) to match the party. Optionally let guests **add their own message** to their picture. Live preview as you type.
 3. **Booth mode.** Tap *Start booth*. The iPad shows the start screen; guests tap anywhere.
 
 ### What every guest sees

@@ -1,4 +1,4 @@
-import { FRAMES, getFrame, frameAspect, renderComposite, placeholderPhotos, prepPhoto, CW, CH } from './frames.js';
+import { FRAMES, FRAME_COLORS, getFrame, frameAspect, frameColor, renderComposite, placeholderPhotos, prepPhoto, CW, CH } from './frames.js';
 import { iconSVG, wordmarkSVG, lockupSVG, drawWordmark } from './logo.js';
 import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
 import qrcode from './vendor/qrcode.mjs';
@@ -272,6 +272,7 @@ function newEvent() {
     subtitle: `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}.${d.getFullYear()}`,
     delay: 3,
     frameIds: ['noir'],
+    frameColors: {}, // frame id -> '#RRGGBB'; missing = the frame's own colors
     showLogo: true,
     guestNote: false,
   };
@@ -283,10 +284,15 @@ function frameIdsOf(ev) {
   return ids.length ? ids.slice(0, 2) : ['noir'];
 }
 
+/** The event's text plus the color chosen for this frame (if any). */
+function withFrameColor(ev, frameId) {
+  return { ...ev, color: ev.frameColors?.[frameId] || undefined };
+}
+
 function drawPreview(canvas, ev, frameId = frameIdsOf(ev)[0], photos = placeholderPhotos()) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(canvas.width / CW, 0, 0, canvas.height / CH, 0, 0);
-  renderComposite(ctx, photos, getFrame(frameId), ev);
+  renderComposite(ctx, photos, getFrame(frameId), withFrameColor(ev, frameId));
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
@@ -356,7 +362,7 @@ let draft = null;
 let previewQueued = false;
 
 function openEditor(ev) {
-  draft = ev ? { ...ev, frameIds: frameIdsOf(ev), frameId: undefined } : newEvent();
+  draft = ev ? { ...ev, frameIds: frameIdsOf(ev), frameId: undefined, frameColors: { ...(ev.frameColors || {}) } } : newEvent();
   $('#ed-heading').textContent = ev ? 'Edit event' : 'New event';
   $('#ed-name').value = draft.name;
   $('#ed-title').value = draft.title;
@@ -401,6 +407,65 @@ function buildFramePicker() {
   }
 }
 
+// ---------- frame colors (one row per selected frame) ----------
+function renderColorRows() {
+  const wrap = $('#ed-colors');
+  const ids = draft.frameIds;
+  // rebuild only when the selected frames change; otherwise just update the rings
+  if (wrap.dataset.ids !== ids.join(',')) {
+    wrap.dataset.ids = ids.join(',');
+    wrap.innerHTML = '';
+    ids.forEach((id, n) => {
+      const f = getFrame(id);
+      const row = document.createElement('div');
+      row.className = 'color-row';
+      row.dataset.id = id;
+      row.innerHTML = `<p class="color-label">${ids.length > 1 ? `Frame ${n + 1} · ` : ''}<b></b> · <span class="color-name"></span></p><div class="swatches"></div>`;
+      $('b', row).textContent = f.name;
+      const sw = $('.swatches', row);
+      const add = (hex, label, cls = '') => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `swatch ${cls}`.trim();
+        b.dataset.hex = hex;
+        b.title = label;
+        b.setAttribute('aria-label', `${f.name}: ${label}`);
+        if (hex) b.style.setProperty('--c', hex);
+        b.onclick = () => setFrameColor(id, hex || null);
+        sw.append(b);
+      };
+      add('', 'Original colors', 'original');
+      FRAME_COLORS.forEach(([hex, name]) => add(hex, name));
+      const custom = document.createElement('label');
+      custom.className = 'swatch custom';
+      custom.title = 'Any color';
+      custom.innerHTML = '<input type="color" aria-label="Any color">';
+      $('input', custom).addEventListener('input', (e) => setFrameColor(id, e.target.value));
+      sw.append(custom);
+      wrap.append(row);
+    });
+  }
+  $$('#ed-colors .color-row').forEach((row) => {
+    const f = getFrame(row.dataset.id);
+    const chosen = draft.frameColors[f.id] || null;
+    const known = FRAME_COLORS.some(([hex]) => hex === chosen);
+    $$('.swatch', row).forEach((b) => {
+      b.classList.toggle('on', b.classList.contains('custom') ? !!chosen && !known : (b.dataset.hex || null) === chosen);
+    });
+    $('.swatch.original', row).style.setProperty('--c', frameColor(f));
+    $('.swatch.custom', row).style.setProperty('--c', chosen && !known ? chosen : 'transparent');
+    $('.swatch.custom input', row).value = (chosen || frameColor(f)).toLowerCase();
+    $('.color-name', row).textContent = chosen ? (FRAME_COLORS.find(([hex]) => hex === chosen)?.[1] || 'Custom color') : 'Original colors';
+  });
+}
+
+function setFrameColor(id, hex) {
+  hex = hex ? hex.toUpperCase() : null;
+  if (hex && hex === frameColor(getFrame(id)).toUpperCase()) hex = null; // same as the original
+  if (hex) draft.frameColors[id] = hex; else delete draft.frameColors[id];
+  queuePreview();
+}
+
 function queuePreview() {
   if (previewQueued) return;
   previewQueued = true;
@@ -417,6 +482,7 @@ function queuePreview() {
       $('.pick-badge', b).textContent = at + 1;
       drawPreview($('canvas', b), draft, b.dataset.id);
     });
+    renderColorRows();
     $('#ed-frame-name').textContent = ids.length > 1
       ? `Guests choose: ${getFrame(ids[0]).name} or ${getFrame(ids[1]).name}. Tap a selected frame to remove it.`
       : `Selected: ${getFrame(ids[0]).name}. Tap another frame to offer guests a second choice.`;
@@ -704,7 +770,7 @@ function setFrame(frame) {
 
 /** The text drawn on this guest's picture: the event text + their message. */
 function guestEv() {
-  return { ...booth.ev, note: booth.ev.guestNote ? booth.note : '' };
+  return { ...withFrameColor(booth.ev, booth.frame.id), note: booth.ev.guestNote ? booth.note : '' };
 }
 
 function openPick(ids) {

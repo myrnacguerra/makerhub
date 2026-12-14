@@ -1,5 +1,7 @@
 # Pick a Pic — App Store & Google Play version
 
+**Name:** in the App Store and Google Play the app is called **Pick a Pic: Photo Booth**. Under the icon on people's phones it shows as **Pick a Pic**. (Other apps already use "Pick a Pic": a celebrity quiz and a children's communication app, so the longer store name keeps ours clearly different and easier to find.)
+
 This folder is the **guest app** that anyone can download on their own iPhone, iPad or Android phone.
 The **iPad booth** you take to events (admin password, events, gallery) is still the `public/` folder and works exactly as before.
 
@@ -70,7 +72,7 @@ Any time the app changes later: in Terminal, `cd makerhub/mobile`, `git pull`, `
 ## Part 2 — Set up the Pro purchase
 
 1. **App Store Connect** › **Apps** › **+ New App**
-   - Platform iOS · Name **Pick a Pic** (if it's taken, use **Pick a Pic: Photo Booth** — the name under the icon stays "Pick a Pic")
+   - Platform iOS · Name **Pick a Pic: Photo Booth** (Apple tells you right away if a name is taken; once accepted, it's reserved for you. The name under the icon stays "Pick a Pic".)
    - Bundle ID **com.myrnacguerra.pickapic** · SKU `pickapic`
 2. In the new app › **Monetization › In-App Purchases** › **+**
    - Type **Non-Consumable** · Reference name `Pro forever` · Product ID **`pickapic_pro_forever`**
@@ -121,7 +123,7 @@ New personal developer accounts must run a **closed test with at least 12 tester
 
 1. Install **Android Studio** (https://developer.android.com/studio). In Terminal: `cd makerhub/mobile`, `npm run android` (it opens Android Studio).
 2. **Build › Generate Signed App Bundle** › Android App Bundle › **Create new** key store. **Back up the key store file and passwords** (e.g. in iCloud Drive and a password manager) — you need them for every update.
-3. **Play Console › Create app**: name Pick a Pic, App, Free.
+3. **Play Console › Create app**: name **Pick a Pic: Photo Booth**, App, Free.
 4. **Testing › Closed testing › Create track** › upload the `.aab` file (it's in `android/app/release/`).
    Testers: make a Google Group or a list of 12+ Gmail addresses (friends and family who have Android phones). Send them the **opt-in link**; they must stay in for 14 days.
 5. **Monetize › Products › In-app products** (needs a payments profile): Product ID **`pickapic_pro_forever`**, price $12.99. Then add the Play Store app in RevenueCat (service account steps are in RevenueCat) and paste the `goog_` key into `src/config.js`.

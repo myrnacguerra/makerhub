@@ -3,13 +3,13 @@
 // stop-motion GIF. Free: 3 frames, a small watermark and an ad between
 // sessions. Pro (one-time purchase): every frame, your own text, no watermark,
 // no ads. The frames, logo and GIF code are shared with the iPad booth.
-import { FRAMES, getFrame, frameAspect, renderComposite, placeholderPhotos, prepPhoto, CW, CH } from '../../public/frames.js';
+import { FRAMES, getFrame, frameAspect, frameColor, renderComposite, placeholderPhotos, prepPhoto, CW, CH } from '../../public/frames.js';
 import { lockupSVG, drawWordmark } from '../../public/logo.js';
 import { GIFEncoder, quantize, applyPalette } from '../../public/vendor/gifenc.esm.js';
-import { FREE_FRAMES, LINKS } from './config.js';
+import { FREE_FRAMES, LINKS, COLORS } from './config.js';
 import {
   isNative, initChrome, tap, shareBlob, pro, onProChange, initStore, buyPro, restorePro,
-  initAds, maybeShowAd, adPrivacyChoices,
+  initAds, maybeShowAd, adPrivacyChoices, loadSaved, save, loadPro,
 } from './native.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -22,12 +22,17 @@ const GIF_LONG = 960;
 const GIF_STEP = 400;
 
 // ---------- saved choices ----------
+// The chosen frame, its color, the text and the timer are saved on the phone
+// and stay that way (also after closing the app or restarting the phone)
+// until the person changes them. Nothing expires.
 const PREFS_KEY = 'pap.mobile.prefs';
-const prefs = Object.assign(
-  { frameId: FREE_FRAMES[0], delay: 3, facing: 'user', sound: true, title: '', line2: '', logo: true },
-  JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'),
-);
-const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+const prefs = {
+  frameId: FREE_FRAMES[0], delay: 3, facing: 'user', sound: true,
+  title: '', line2: '', logo: true,
+  colors: {}, // frame id -> chosen color ('#RRGGBB'); missing = the frame's own color
+};
+const savePrefs = () => save(PREFS_KEY, prefs);
+const colorOf = (f) => prefs.colors[f.id] || null;
 
 // Free frames first, then the rest.
 const ORDER = [
@@ -43,9 +48,10 @@ function today() {
 }
 
 /** The text printed on the frame. */
-function frameText() {
-  if (!pro.active) return { title: '', subtitle: today(), note: '', showLogo: true };
-  return { title: prefs.title.trim(), subtitle: prefs.line2.trim() || today(), note: '', showLogo: prefs.logo };
+function frameText(f = frame()) {
+  const color = colorOf(f) || undefined;
+  if (!pro.active) return { title: '', subtitle: today(), note: '', showLogo: true, color };
+  return { title: prefs.title.trim(), subtitle: prefs.line2.trim() || today(), note: '', showLogo: prefs.logo, color };
 }
 
 // ---------- screens ----------
@@ -133,6 +139,65 @@ function renderHome() {
     b.classList.toggle('on', b.dataset.id === f.id);
     $('.lock', b).hidden = !isLocked(getFrame(b.dataset.id));
   });
+  renderSwatches();
+}
+
+// ---------- frame color ----------
+function drawThumb(c, f) {
+  const ctx = c.getContext('2d');
+  ctx.setTransform(c.width / CW, 0, 0, c.height / CH, 0, 0);
+  renderComposite(ctx, placeholderPhotos(), f, { title: 'Pick a Pic', subtitle: today(), showLogo: true, color: colorOf(f) || undefined });
+}
+
+function buildSwatches() {
+  const row = $('#swatches');
+  row.innerHTML = '';
+  const add = (hex, label, cls = '') => {
+    const b = document.createElement('button');
+    b.className = `swatch ${cls}`.trim();
+    b.dataset.hex = hex;
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    if (hex) b.style.setProperty('--c', hex);
+    b.onclick = () => setColor(hex || null);
+    row.append(b);
+  };
+  add('', 'Original colors', 'original');
+  COLORS.forEach(([hex, name]) => add(hex, name));
+  // any other color, with the phone's own color picker
+  const custom = document.createElement('label');
+  custom.className = 'swatch custom';
+  custom.title = 'Pick any color';
+  custom.innerHTML = '<input id="color-any" type="color" aria-label="Pick any color">';
+  row.append(custom);
+  $('#color-any').addEventListener('input', (e) => setColor(e.target.value.toUpperCase()));
+}
+
+function setColor(hex) {
+  const f = frame();
+  if (hex && hex.toUpperCase() === frameColor(f).toUpperCase()) hex = null; // same as original
+  if (hex) prefs.colors[f.id] = hex.toUpperCase(); else delete prefs.colors[f.id];
+  savePrefs();
+  tap();
+  const thumb = $(`.strip-item[data-id="${f.id}"] canvas`);
+  if (thumb) drawThumb(thumb, f);
+  renderHome();
+}
+
+function renderSwatches() {
+  const f = frame();
+  const chosen = colorOf(f);
+  const known = COLORS.some(([hex]) => hex === chosen);
+  document.querySelectorAll('#swatches .swatch').forEach((b) => {
+    const hex = b.dataset.hex;
+    const on = b.classList.contains('custom') ? !!chosen && !known : (hex || null) === chosen;
+    b.classList.toggle('on', on);
+  });
+  $('.swatch.original').style.setProperty('--c', frameColor(f));
+  const custom = $('.swatch.custom');
+  custom.style.setProperty('--c', chosen && !known ? chosen : 'transparent');
+  $('#color-any').value = (chosen || frameColor(f)).toLowerCase();
+  $('#color-name').textContent = chosen ? (COLORS.find(([hex]) => hex === chosen)?.[1] || 'Your color') : 'Original';
 }
 
 function buildStrip() {
@@ -146,9 +211,7 @@ function buildStrip() {
     b.setAttribute('aria-label', f.name);
     const c = document.createElement('canvas');
     c.width = 150; c.height = 200;
-    const ctx = c.getContext('2d');
-    ctx.setTransform(c.width / CW, 0, 0, c.height / CH, 0, 0);
-    renderComposite(ctx, ph, f, { title: 'Pick a Pic', subtitle: today(), showLogo: true });
+    drawThumb(c, f);
     const lock = document.createElement('span');
     lock.className = 'lock';
     lock.textContent = 'PRO';
@@ -541,10 +604,18 @@ $('#rs-done').onclick = async () => {
 };
 
 // ---------- start ----------
-$('#logo').innerHTML = lockupSVG('dark');
-buildStrip();
-renderHome();
-show('home');
-requestAnimationFrame(() => $('.strip-item.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
-initChrome();
-initStore().finally(() => initAds());
+async function start() {
+  $('#logo').innerHTML = lockupSVG('dark');
+  const saved = await loadSaved(PREFS_KEY, {});
+  Object.assign(prefs, saved, { colors: { ...(saved.colors || {}) } });
+  if (!FRAMES.some((f) => f.id === prefs.frameId)) prefs.frameId = FREE_FRAMES[0];
+  await loadPro();
+  buildSwatches();
+  buildStrip();
+  renderHome();
+  show('home');
+  requestAnimationFrame(() => $('.strip-item.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
+  initChrome();
+  initStore().finally(() => initAds());
+}
+start();

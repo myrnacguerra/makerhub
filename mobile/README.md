@@ -8,10 +8,13 @@ The **iPad booth** you take to events (admin password, events, gallery) is still
 | | Free | Pro (one-time $12.99) |
 |---|---|---|
 | Frames | 3 (Yellow Pop, Classic Noir, Polka Dot Strip) | All 15 |
+| Frame color (15 colors or any color) | ✓ | ✓ |
 | Your own text on the frame | – | ✓ |
 | Watermark | small "pick a pic" badge | none |
 | Ads | one full-screen ad between sessions (at most every 2 min) | none |
 | Photo + stop-motion GIF, save & share | ✓ | ✓ |
+
+Choices stay saved on the phone (frame, color, text, timer) until the person changes them, even after closing the app or restarting the phone. Only deleting the app clears them.
 
 How it works for people: pick a frame → **Start** → **I'm ready!** → 4 photos with a countdown → **Photo** or **GIF** → **Save / Share** (Save Image, AirDrop, Messages, Instagram…). Photos never leave the phone unless the person shares them.
 

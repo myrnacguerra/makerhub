@@ -24,6 +24,15 @@ export const STORE = {
   fallbackPrice: '$12.99',
 };
 
+// Colors people can give a frame (besides its original colors and "any color").
+// Free users can recolor the free frames too.
+export const COLORS = [
+  ['#FFD400', 'Yellow'], ['#FF8A3D', 'Orange'], ['#E63946', 'Red'], ['#FF5FA2', 'Pink'],
+  ['#F7C6D4', 'Blush'], ['#8E5CF7', 'Purple'], ['#C7B8FF', 'Lilac'], ['#2F5BEA', 'Blue'],
+  ['#4FC3F7', 'Sky'], ['#00A896', 'Teal'], ['#3DDC97', 'Mint'], ['#C9A227', 'Gold'],
+  ['#EADBC2', 'Cream'], ['#FFFFFF', 'White'], ['#0B0B0B', 'Black'],
+];
+
 // Frames anyone can use for free. All the others need Pro.
 export const FREE_FRAMES = ['pop', 'noir', 'dotstrip'];
 

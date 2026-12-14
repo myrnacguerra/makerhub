@@ -9,11 +9,35 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { AdMob, AdmobConsentStatus } from '@capacitor-community/admob';
 import { Purchases } from '@revenuecat/purchases-capacitor';
+import { Preferences } from '@capacitor/preferences';
 import { ADS, STORE } from './config.js';
 
 export const isNative = Capacitor.isNativePlatform();
 export const platform = Capacitor.getPlatform(); // 'ios' | 'android' | 'web'
 const dev = !isNative && new URLSearchParams(location.search).has('dev');
+
+// ---------- saved settings ----------
+// Saved in the phone's own app storage (not the web view's), so choices stay
+// until the person changes them or deletes the app.
+export async function loadSaved(key, fallback) {
+  try {
+    const { value } = await Preferences.get({ key });
+    if (value != null) return JSON.parse(value);
+    // first run after an update: bring over anything saved the old way
+    const old = localStorage.getItem(key);
+    if (old != null) {
+      await Preferences.set({ key, value: old });
+      return JSON.parse(old);
+    }
+  } catch (e) {
+    console.warn('load', key, e);
+  }
+  return fallback;
+}
+
+export function save(key, value) {
+  return Preferences.set({ key, value: JSON.stringify(value) }).catch((e) => console.warn('save', key, e));
+}
 
 // ---------- app chrome ----------
 export async function initChrome() {
@@ -70,7 +94,7 @@ export async function shareBlob(blob, name) {
 // ---------- Pro (one-time purchase) ----------
 const PRO_KEY = 'pap.pro';
 export const pro = {
-  active: localStorage.getItem(PRO_KEY) === '1',
+  active: false,      // set from the saved copy at start, then from the store
   price: STORE.fallbackPrice,
   ready: false,       // the store answered
   available: false,   // purchases can be made on this device
@@ -80,7 +104,7 @@ export const onProChange = (fn) => proListeners.add(fn);
 
 function setPro(on) {
   on = !!on;
-  if (on) localStorage.setItem(PRO_KEY, '1'); else localStorage.removeItem(PRO_KEY);
+  save(PRO_KEY, on);
   if (pro.active === on) return;
   pro.active = on;
   proListeners.forEach((fn) => fn(on));
@@ -88,6 +112,12 @@ function setPro(on) {
 
 const hasPro = (info) => !!info?.entitlements?.active?.[STORE.entitlement];
 let product = null;
+
+/** Pro as last seen, so it works right away (and offline) before the store answers. */
+export async function loadPro() {
+  const saved = await loadSaved(PRO_KEY, false); // older versions saved the text '1'
+  pro.active = saved === true || saved === 1;
+}
 
 export async function initStore() {
   if (dev) { pro.ready = pro.available = true; return; }

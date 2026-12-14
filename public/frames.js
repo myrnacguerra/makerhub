@@ -209,6 +209,40 @@ function paperLabel(ctx, cx, cy, w, h, angle, seed) {
   ctx.restore();
 }
 
+// ---------- frame colors ----------
+// Every frame has one main color (frame.color) that people can swap. Text
+// and details on top of it switch between dark and light automatically.
+function rgbOf(hex) {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.replace(/./g, '$&$&') : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function luminance(hex) {
+  const [r, g, b] = rgbOf(hex).map((v) => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const isLight = (hex) => luminance(hex) > 0.36;
+/** Black or white, whichever reads better on this color. */
+const inkOn = (hex) => (isLight(hex) ? K : WH);
+/** Softer text (subtitles) on this color. */
+const softOn = (hex) => (isLight(hex) ? 'rgba(11,11,11,0.66)' : 'rgba(255,255,255,0.86)');
+/** The accent itself when it shows on black; white if it's too dark to see. */
+const glowOn = (hex) => (luminance(hex) < 0.06 ? WH : hex);
+/** Small accent text: yellow on black (the original look), else a soft ink. */
+const subOn = (hex) => (luminance(hex) < 0.06 ? dotOn(hex) : softOn(hex));
+/** Yellow logo dots, or white ones when the color is close to yellow. */
+function dotOn(hex) {
+  const [r, g, b] = rgbOf(hex), [yr, yg, yb] = rgbOf(Y);
+  return Math.hypot(r - yr, g - yg, b - yb) < 110 ? WH : Y;
+}
+function withAlpha(hex, a) {
+  const [r, g, b] = rgbOf(hex);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
 const sans = (w) => (s) => `${w} ${s}px ${SANS}`;
 const plainSlot = (r = 0) => (ctx, img, s) => drawCover(ctx, img, s.x, s.y, s.w, s.h, r);
 
@@ -217,41 +251,46 @@ export const FRAMES = [
   {
     id: 'noir',
     name: 'Classic Noir',
+    color: K,
     area: { x: 60, y: 60, w: 1080, h: 1344, gap: 24 },
-    bg(ctx) { ctx.fillStyle = K; ctx.fillRect(0, 0, CW, CH); },
+    bg(ctx, ev) { ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH); },
     slot: plainSlot(0),
     text(ctx, ev) {
+      const C = ev.color;
       textBlock(ctx, ev, {
         top: 1404, bottom: 1585,
-        titleFont: sans('bold'), titleSize: 78, titleColor: WH,
-        subFont: sans(600), subSize: 28, subColor: Y, subUpper: true, subSp: 0.28,
-        logo: WH,
+        titleFont: sans('bold'), titleSize: 78, titleColor: inkOn(C),
+        subFont: sans(600), subSize: 28, subColor: subOn(C), subUpper: true, subSp: 0.28,
+        logo: inkOn(C), logoDot: dotOn(C),
       });
     },
   },
   {
     id: 'gallery',
     name: 'Gallery White',
+    color: WH,
     area: { x: 70, y: 70, w: 1060, h: 1320, gap: 20 },
-    bg(ctx) {
-      ctx.fillStyle = WH; ctx.fillRect(0, 0, CW, CH);
-      ctx.strokeStyle = K; ctx.lineWidth = 2; ctx.strokeRect(30, 30, CW - 60, CH - 60);
+    bg(ctx, ev) {
+      ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH);
+      ctx.strokeStyle = inkOn(ev.color); ctx.lineWidth = 2; ctx.strokeRect(30, 30, CW - 60, CH - 60);
     },
     slot: plainSlot(0),
     text(ctx, ev) {
+      const C = ev.color;
       textBlock(ctx, ev, {
         top: 1390, bottom: 1570,
-        titleFont: sans(300), titleSize: 80, titleColor: K, titleSp: 0.02,
-        subFont: sans(600), subSize: 26, subColor: '#6B6B6B', subUpper: true, subSp: 0.35,
-        logo: K,
+        titleFont: sans(300), titleSize: 80, titleColor: inkOn(C), titleSp: 0.02,
+        subFont: sans(600), subSize: 26, subColor: softOn(C), subUpper: true, subSp: 0.35,
+        logo: inkOn(C), logoDot: dotOn(C),
       });
     },
   },
   {
     id: 'pop',
     name: 'Yellow Pop',
+    color: Y,
     area: { x: 56, y: 56, w: 1074, h: 1336, gap: 40 },
-    bg(ctx) { ctx.fillStyle = Y; ctx.fillRect(0, 0, CW, CH); },
+    bg(ctx, ev) { ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH); },
     slot(ctx, img, s) {
       ctx.fillStyle = K;
       ctx.fillRect(s.x + 14, s.y + 14, s.w, s.h);
@@ -262,24 +301,26 @@ export const FRAMES = [
     text(ctx, ev) {
       textBlock(ctx, ev, {
         top: 1410, bottom: 1585,
-        titleFont: (s) => `italic 900 ${s}px ${SANS}`, titleSize: 90, titleColor: K, titleUpper: true,
-        subFont: sans('bold'), subSize: 28, subColor: K, subUpper: true, subSp: 0.3,
-        logo: K, logoDot: WH,
+        titleFont: (s) => `italic 900 ${s}px ${SANS}`, titleSize: 90, titleColor: inkOn(ev.color), titleUpper: true,
+        subFont: sans('bold'), subSize: 28, subColor: inkOn(ev.color), subUpper: true, subSp: 0.3,
+        logo: inkOn(ev.color), logoDot: dotOn(ev.color),
       });
     },
   },
   {
     id: 'film',
     name: 'Film Strip',
+    color: K,
     area: { x: 90, y: 80, w: 1020, h: 1262, gap: 22 },
-    bg(ctx) {
-      ctx.fillStyle = K; ctx.fillRect(0, 0, CW, CH);
-      ctx.fillStyle = '#EDEDED';
+    bg(ctx, ev) {
+      const C = ev.color;
+      ctx.fillStyle = C; ctx.fillRect(0, 0, CW, CH);
+      ctx.fillStyle = isLight(C) ? K : '#EDEDED';
       for (let y = 26; y < CH - 40; y += 64) {
         roundRect(ctx, 22, y, 36, 42, 7); ctx.fill();
         roundRect(ctx, CW - 58, y, 36, 42, 7); ctx.fill();
       }
-      ctx.fillStyle = Y;
+      ctx.fillStyle = subOn(C);
       ctx.font = `bold 20px ${MONO}`;
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
@@ -293,17 +334,18 @@ export const FRAMES = [
     text(ctx, ev) {
       textBlock(ctx, ev, {
         top: 1342, bottom: 1580, maxW: 1000,
-        titleFont: sans('bold'), titleSize: 72, titleColor: WH,
-        subFont: (s) => `bold ${s}px ${MONO}`, subSize: 30, subColor: Y, subUpper: true, subSp: 0.12,
-        logo: WH,
+        titleFont: sans('bold'), titleSize: 72, titleColor: inkOn(ev.color),
+        subFont: (s) => `bold ${s}px ${MONO}`, subSize: 30, subColor: subOn(ev.color), subUpper: true, subSp: 0.12,
+        logo: inkOn(ev.color), logoDot: dotOn(ev.color),
       });
     },
   },
   {
     id: 'polaroid',
     name: 'Instant Snaps',
+    color: '#F4F4F1',
     area: { x: 80, y: 60, w: 1040, h: 1380, gap: 44 },
-    bg(ctx) { ctx.fillStyle = '#F4F4F1'; ctx.fillRect(0, 0, CW, CH); },
+    bg(ctx, ev) { ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH); },
     slot(ctx, img, s, i) {
       const angle = [-2.2, 1.8, 1.5, -1.6][i] ?? -1.2;
       const pad = s.w * 0.045, bottom = s.w * 0.16;
@@ -325,20 +367,21 @@ export const FRAMES = [
     text(ctx, ev) {
       textBlock(ctx, ev, {
         top: 1444, bottom: 1590, gap: 12,
-        titleFont: (s) => `${s}px ${HAND}`, titleSize: 72, titleColor: K,
-        subFont: (s) => `${s}px ${HAND}`, subSize: 34, subColor: '#555',
-        logo: K, logoH: 26,
+        titleFont: (s) => `${s}px ${HAND}`, titleSize: 72, titleColor: inkOn(ev.color),
+        subFont: (s) => `${s}px ${HAND}`, subSize: 34, subColor: softOn(ev.color),
+        logo: inkOn(ev.color), logoDot: dotOn(ev.color), logoH: 26,
       });
     },
   },
   {
     id: 'hazard',
     name: 'Bold Stripes',
+    color: Y,
     area: { x: 84, y: 84, w: 1032, h: 1288, gap: 20 },
-    bg(ctx) {
-      ctx.fillStyle = Y; ctx.fillRect(0, 0, CW, CH);
+    bg(ctx, ev) {
+      ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH);
       ctx.save();
-      ctx.fillStyle = K;
+      ctx.fillStyle = luminance(ev.color) < 0.03 ? WH : K;
       ctx.translate(CW / 2, CH / 2);
       ctx.rotate(-Math.PI / 4);
       for (let x = -1500; x < 1500; x += 90) ctx.fillRect(x, -1500, 45, 3000);
@@ -359,10 +402,11 @@ export const FRAMES = [
   {
     id: 'halftone',
     name: 'Halftone',
+    color: Y,
     area: { x: 64, y: 64, w: 1072, h: 1340, gap: 28 },
-    bg(ctx) {
-      ctx.fillStyle = Y; ctx.fillRect(0, 0, CW, CH);
-      ctx.fillStyle = K;
+    bg(ctx, ev) {
+      ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH);
+      ctx.fillStyle = inkOn(ev.color);
       const corners = [[CW, 0], [0, CH]];
       for (let y = 0; y <= CH; y += 26) {
         for (let x = 0; x <= CW; x += 26) {
@@ -382,19 +426,20 @@ export const FRAMES = [
     text(ctx, ev) {
       textBlock(ctx, ev, {
         top: 1404, bottom: 1590,
-        titleFont: sans(900), titleSize: 84, titleColor: K,
-        subFont: sans('bold'), subSize: 28, subColor: K, subUpper: true, subSp: 0.3,
-        logo: K, logoDot: WH,
+        titleFont: sans(900), titleSize: 84, titleColor: inkOn(ev.color),
+        subFont: sans('bold'), subSize: 28, subColor: inkOn(ev.color), subUpper: true, subSp: 0.3,
+        logo: inkOn(ev.color), logoDot: dotOn(ev.color),
       });
     },
   },
   {
     id: 'marquee',
     name: 'Marquee Lights',
+    color: Y,
     area: { x: 110, y: 110, w: 980, h: 1220, gap: 20 },
-    bg(ctx) {
+    bg(ctx, ev) {
       ctx.fillStyle = K; ctx.fillRect(0, 0, CW, CH);
-      ctx.fillStyle = Y; roundRect(ctx, 22, 22, CW - 44, CH - 44, 44); ctx.fill();
+      ctx.fillStyle = glowOn(ev.color); roundRect(ctx, 22, 22, CW - 44, CH - 44, 44); ctx.fill();
       ctx.fillStyle = K; roundRect(ctx, 82, 82, CW - 164, CH - 164, 20); ctx.fill();
       // bulbs along the band
       const inset = 52, step = 66;
@@ -409,7 +454,7 @@ export const FRAMES = [
     text(ctx, ev) {
       textBlock(ctx, ev, {
         top: 1336, bottom: 1512, maxW: 960,
-        titleFont: sans(900), titleSize: 80, titleColor: Y, titleUpper: true, glow: 'rgba(255,212,0,0.6)',
+        titleFont: sans(900), titleSize: 80, titleColor: glowOn(ev.color), titleUpper: true, glow: withAlpha(glowOn(ev.color), 0.6),
         subFont: sans('bold'), subSize: 28, subColor: WH, subUpper: true, subSp: 0.3,
         logo: WH,
       });
@@ -418,10 +463,11 @@ export const FRAMES = [
   {
     id: 'elegant',
     name: 'Elegant Gold Line',
+    color: Y,
     area: { x: 90, y: 172, w: 1020, h: 1270, gap: 16 },
-    bg(ctx) {
+    bg(ctx, ev) {
       ctx.fillStyle = K; ctx.fillRect(0, 0, CW, CH);
-      ctx.strokeStyle = Y;
+      ctx.strokeStyle = glowOn(ev.color);
       ctx.lineWidth = 3; ctx.strokeRect(30, 30, CW - 60, CH - 60);
       ctx.lineWidth = 1.5; ctx.strokeRect(46, 46, CW - 92, CH - 92);
     },
@@ -429,7 +475,7 @@ export const FRAMES = [
     text(ctx, ev) {
       textBlock(ctx, { ...ev, subtitle: '', showLogo: false }, {
         top: 50, bottom: 168, maxW: 980,
-        titleFont: (s) => `italic ${s}px ${SERIF}`, titleSize: 76, titleColor: Y,
+        titleFont: (s) => `italic ${s}px ${SERIF}`, titleSize: 76, titleColor: glowOn(ev.color),
       });
       textBlock(ctx, { ...ev, title: '' }, {
         top: 1444, bottom: 1552, maxW: 980, gap: 16,
@@ -441,11 +487,13 @@ export const FRAMES = [
   {
     id: 'confetti',
     name: 'Confetti Party',
+    color: Y,
     area: { x: 70, y: 70, w: 1060, h: 1320, gap: 24 },
-    bg(ctx) {
+    bg(ctx, ev) {
       ctx.fillStyle = K; ctx.fillRect(0, 0, CW, CH);
       const rnd = seeded(7);
-      const colors = [Y, WH, '#8A8A8A', Y];
+      const A = glowOn(ev.color);
+      const colors = [A, WH, '#8A8A8A', A];
       for (let n = 0; n < 220; n++) {
         const x = rnd() * CW, y = rnd() * CH;
         if (y > 1395 && x > 180 && x < 1020) continue; // keep text readable
@@ -466,8 +514,8 @@ export const FRAMES = [
       textBlock(ctx, ev, {
         top: 1400, bottom: 1585,
         titleFont: sans(900), titleSize: 80, titleColor: WH,
-        subFont: sans('bold'), subSize: 28, subColor: Y, subUpper: true, subSp: 0.3,
-        logo: WH,
+        subFont: sans('bold'), subSize: 28, subColor: glowOn(ev.color), subUpper: true, subSp: 0.3,
+        logo: WH, logoDot: glowOn(ev.color),
       });
     },
   },
@@ -479,6 +527,8 @@ const CREAM = '#EADBC2';
 const FILM = '#17100B';
 const STAMP = '#FF5B3A';
 const hand = (s) => `${s}px ${HAND}`;
+/** Film edge print: cream on dark film, near-black on light film. */
+const edgeInk = (hex) => (isLight(hex) ? '#2A2018' : CREAM);
 const edgeFont = (s) => `bold ${s}px ${SANS}`;
 
 // 11. Contact sheet: dark film, edge print with the event title, date stamps.
@@ -489,15 +539,17 @@ const CONTACT_SLOTS = [
 FRAMES.push({
   id: 'contact',
   name: 'Contact Sheet',
+  color: FILM,
   slots: () => CONTACT_SLOTS,
   single: () => ({ x: 90, y: 90, w: 1020, h: 1275 }),
-  bg(ctx) {
-    ctx.fillStyle = FILM; ctx.fillRect(0, 0, CW, CH);
-    ctx.fillStyle = '#0c0805'; ctx.fillRect(592, 0, 16, CH); ctx.fillRect(0, 768, CW, 14);
+  bg(ctx, ev) {
+    ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(592, 0, 16, CH); ctx.fillRect(0, 768, CW, 14);
   },
-  bgSingle(ctx) { ctx.fillStyle = FILM; ctx.fillRect(0, 0, CW, CH); },
+  bgSingle(ctx, ev) { ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH); },
   slot: plainSlot(0),
   text(ctx, ev) {
+    const CREAM = edgeInk(ev.color);
     const top = (ev.title || 'PICK A PIC').toUpperCase() + '  400';
     const bottom = (ev.subtitle || ev.title || 'PICK A PIC').toUpperCase();
     const nums = ['51', '52', '47', '48'];
@@ -520,6 +572,7 @@ FRAMES.push({
     });
   },
   textSingle(ctx, ev) {
+    const CREAM = edgeInk(ev.color);
     ctx.font = edgeFont(24); ctx.fillStyle = CREAM; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     ctx.fillText((ev.title || 'PICK A PIC').toUpperCase() + '  400', 96, 70);
     ctx.textAlign = 'right'; ctx.fillText('51', 1104, 70);
@@ -537,9 +590,9 @@ FRAMES.push({
 
 // 12. Polka-dot photo strip: black & white strip of 4 on cream with dots.
 const DOT_BG = '#ECE5D8';
-function polkaDots(ctx, skip) {
-  ctx.fillStyle = DOT_BG; ctx.fillRect(0, 0, CW, CH);
-  ctx.fillStyle = K;
+function polkaDots(ctx, skip, paper = DOT_BG) {
+  ctx.fillStyle = paper; ctx.fillRect(0, 0, CW, CH);
+  ctx.fillStyle = inkOn(paper);
   for (let row = 0, y = 40; y < CH; row++, y += 114) {
     for (let x = row % 2 ? 100 : 214; x < CW + 20; x += 228) {
       if (skip(x, y)) continue;
@@ -552,19 +605,20 @@ const STRIP_SLOTS = [0, 1, 2, 3].map((k) => ({ x: 404, y: 76 + k * 338, w: 392, 
 FRAMES.push({
   id: 'dotstrip',
   name: 'Polka Dot Strip',
+  color: DOT_BG,
   filter: 'bw',
   slots: () => STRIP_SLOTS,
   single: () => ({ x: 170, y: 250, w: 860, h: 680 }),
-  bg(ctx) {
+  bg(ctx, ev) {
     polkaDots(ctx, (x, y) => (x > STRIP.x - 30 && x < STRIP.x + STRIP.w + 30 && y < STRIP.y + STRIP.h + 30)
-      || (y > 1430 && x > 160 && x < 1040));
+      || (y > 1430 && x > 160 && x < 1040), ev.color);
     ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
     ctx.fillStyle = '#1C1C1C'; ctx.fillRect(STRIP.x, STRIP.y, STRIP.w, STRIP.h);
     ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     ctx.strokeStyle = '#3a3a3a'; ctx.lineWidth = 2; ctx.strokeRect(STRIP.x + 6, STRIP.y + 6, STRIP.w - 12, STRIP.h - 12);
   },
-  bgSingle(ctx) {
-    polkaDots(ctx, (x, y) => (x > 100 && x < 1100 && y > 180 && y < 1000) || (y > 1040 && x > 120 && x < 1080));
+  bgSingle(ctx, ev) {
+    polkaDots(ctx, (x, y) => (x > 100 && x < 1100 && y > 180 && y < 1000) || (y > 1040 && x > 120 && x < 1080), ev.color);
     ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
     ctx.fillStyle = '#1C1C1C'; ctx.fillRect(140, 220, 920, 740);
     ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
@@ -576,19 +630,19 @@ FRAMES.push({
   text(ctx, ev) {
     textBlock(ctx, ev, {
       top: 1448, bottom: 1590, maxW: 860, gap: 12,
-      titleFont: (s) => `italic ${s}px ${SERIF}`, titleSize: 60, titleColor: K,
-      noteFont: hand, noteSize: 38, noteColor: '#333',
-      subFont: sans(600), subSize: 22, subColor: '#555', subUpper: true, subSp: 0.3,
-      logo: K, logoH: 24,
+      titleFont: (s) => `italic ${s}px ${SERIF}`, titleSize: 60, titleColor: inkOn(ev.color),
+      noteFont: hand, noteSize: 38, noteColor: inkOn(ev.color),
+      subFont: sans(600), subSize: 22, subColor: softOn(ev.color), subUpper: true, subSp: 0.3,
+      logo: inkOn(ev.color), logoDot: dotOn(ev.color), logoH: 24,
     });
   },
   textSingle(ctx, ev) {
     textBlock(ctx, ev, {
       top: 1040, bottom: 1500, maxW: 960, gap: 22,
-      titleFont: (s) => `italic ${s}px ${SERIF}`, titleSize: 96, titleColor: K,
-      noteFont: hand, noteSize: 56, noteColor: '#333',
-      subFont: sans(600), subSize: 30, subColor: '#555', subUpper: true, subSp: 0.3,
-      logo: K, logoH: 32,
+      titleFont: (s) => `italic ${s}px ${SERIF}`, titleSize: 96, titleColor: inkOn(ev.color),
+      noteFont: hand, noteSize: 56, noteColor: inkOn(ev.color),
+      subFont: sans(600), subSize: 30, subColor: softOn(ev.color), subUpper: true, subSp: 0.3,
+      logo: inkOn(ev.color), logoDot: dotOn(ev.color), logoH: 32,
     });
   },
 });
@@ -601,16 +655,18 @@ const SCRIBBLE_SLOTS = [
 FRAMES.push({
   id: 'scribble',
   name: 'Handwritten',
+  color: '#050505',
   slots: () => SCRIBBLE_SLOTS,
   single: () => ({ x: 100, y: 50, w: 1000, h: 1300 }),
-  bg(ctx) {
-    ctx.fillStyle = '#050505'; ctx.fillRect(0, 0, CW, CH);
-    asterisk(ctx, 600, 24, 14, WH, 3);
-    asterisk(ctx, 600, 1578, 14, WH, 3);
+  bg(ctx, ev) {
+    ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH);
+    asterisk(ctx, 600, 24, 14, inkOn(ev.color), 3);
+    asterisk(ctx, 600, 1578, 14, inkOn(ev.color), 3);
   },
-  bgSingle(ctx) { ctx.fillStyle = '#050505'; ctx.fillRect(0, 0, CW, CH); },
+  bgSingle(ctx, ev) { ctx.fillStyle = ev.color; ctx.fillRect(0, 0, CW, CH); },
   slot: plainSlot(0),
   text(ctx, ev) {
+    const WH = inkOn(ev.color);
     rotatedText(ctx, ev.title, 600, 400, Math.PI / 2, hand, 50, WH, 690, 0.04);
     rotatedText(ctx, ev.subtitle, 600, 1200, Math.PI / 2, hand, 44, WH, 690, 0.04);
     ctx.font = hand(38); ctx.fillStyle = WH; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
@@ -625,13 +681,14 @@ FRAMES.push({
     else asterisk(ctx, 905, 800, 16, WH, 3);
   },
   textSingle(ctx, ev) {
+    const WH = inkOn(ev.color);
     asterisk(ctx, 70, 1470, 18, WH, 3);
     asterisk(ctx, 1130, 1470, 18, WH, 3);
     textBlock(ctx, ev, {
       top: 1370, bottom: 1585, maxW: 960, gap: 12,
       titleFont: hand, titleSize: 56, titleColor: WH,
       noteFont: hand, noteSize: 44, noteColor: WH,
-      subFont: hand, subSize: 34, subColor: '#ddd',
+      subFont: hand, subSize: 34, subColor: softOn(ev.color),
       logo: WH, logoH: 22,
     });
   },
@@ -645,22 +702,24 @@ const STAG_SLOTS = [
 FRAMES.push({
   id: 'staggered',
   name: 'Staggered Film',
+  color: FILM,
   slots: () => STAG_SLOTS,
   single: () => ({ x: 120, y: 80, w: 960, h: 1180 }),
-  bg(ctx) {
+  bg(ctx, ev) {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, CW, CH);
-    ctx.fillStyle = FILM;
+    ctx.fillStyle = ev.color;
     ctx.fillRect(50, 255, 520, 1260);
     ctx.fillRect(630, 45, 520, 1260);
     ctx.fillStyle = '#000';
     ctx.fillRect(50, 878, 520, 14); ctx.fillRect(630, 668, 520, 14);
   },
-  bgSingle(ctx) {
+  bgSingle(ctx, ev) {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, CW, CH);
-    ctx.fillStyle = FILM; ctx.fillRect(90, 50, 1020, 1240);
+    ctx.fillStyle = ev.color; ctx.fillRect(90, 50, 1020, 1240);
   },
   slot: plainSlot(0),
   text(ctx, ev) {
+    const CREAM = edgeInk(ev.color);
     const edge = (ev.title || 'PICK A PIC').toUpperCase() + '  800-2';
     [[600, 470, '11'], [600, 1090, '12']].forEach(([x, y, n]) => {
       rotatedText(ctx, edge, x, y, Math.PI / 2, edgeFont, 20, CREAM, 520, 0.1);
@@ -675,11 +734,12 @@ FRAMES.push({
     textBlock(ctx, { ...ev, title: '' }, {
       cx: 890, top: 1310, bottom: 1580, maxW: 470, gap: 14,
       noteFont: hand, noteSize: 46, noteColor: WH,
-      subFont: edgeFont, subSize: 24, subColor: CREAM, subUpper: true, subSp: 0.2,
+      subFont: edgeFont, subSize: 24, subColor: edgeInk(K), subUpper: true, subSp: 0.2,
       logo: WH, logoH: 24,
     });
   },
   textSingle(ctx, ev) {
+    const CREAM = edgeInk(ev.color);
     rotatedText(ctx, (ev.title || 'PICK A PIC').toUpperCase() + '  800-2', 105, 670, -Math.PI / 2, edgeFont, 18, CREAM, 900, 0.1);
     textBlock(ctx, ev, {
       top: 1310, bottom: 1590, maxW: 1000, gap: 14,
@@ -692,9 +752,9 @@ FRAMES.push({
 });
 
 // 15. Newspaper collage: tilted black & white film strip on newsprint.
-function newsprint(ctx) {
+function newsprint(ctx, paper = '#DADAD6') {
   const rnd = seeded(11);
-  ctx.fillStyle = '#DADAD6'; ctx.fillRect(0, 0, CW, CH);
+  ctx.fillStyle = paper; ctx.fillRect(0, 0, CW, CH);
   const words = ['the daily pic', 'horoscopes', 'crossword', 'weather', 'spring', 'society', 'late edition', 'what’s on'];
   for (let col = 0; col < 6; col++) {
     const x0 = 14 + col * 198, w = 182;
@@ -732,7 +792,8 @@ function newsprint(ctx) {
       y += 16;
     }
   }
-  ctx.fillStyle = 'rgba(230,230,226,0.35)'; ctx.fillRect(0, 0, CW, CH);
+  // a light wash on top makes the print look faded
+  ctx.fillStyle = paper === '#DADAD6' ? 'rgba(230,230,226,0.35)' : withAlpha(paper, 0.35); ctx.fillRect(0, 0, CW, CH);
 }
 
 function filmPiece(ctx, cx, cy, w, h, angle, holeRows) {
@@ -786,16 +847,17 @@ const NEWS_SLOTS = [0, 1, 2, 3].map((k) => {
 FRAMES.push({
   id: 'newspaper',
   name: 'Newspaper Collage',
+  color: '#DADAD6',
   filter: 'bw',
   slots: () => NEWS_SLOTS,
   single: () => ({ x: 160, y: 380, w: 880, h: 672, angle: -0.04 }),
-  bg(ctx) {
-    newsprint(ctx);
+  bg(ctx, ev) {
+    newsprint(ctx, ev.color);
     filmPiece(ctx, NEWS.cx, NEWS.cy, NEWS.w, NEWS.h, NEWS.angle, 20);
     cameraSticker(ctx, 1040, 1080, 0.14);
   },
-  bgSingle(ctx) {
-    newsprint(ctx);
+  bgSingle(ctx, ev) {
+    newsprint(ctx, ev.color);
     filmPiece(ctx, 600, 716, 1080, 780, -0.04, 10);
   },
   slot(ctx, img, s) {
@@ -897,13 +959,13 @@ export const prepPhoto = prep;
 const bgCache = new Map();
 function drawBg(ctx, frame, ev, single) {
   const fn = (single && frame.bgSingle) || frame.bg;
-  const key = frame.id + (single && frame.bgSingle ? ':single' : '');
+  const key = frame.id + (single && frame.bgSingle ? ':single' : '') + ev.color;
   let c = bgCache.get(key);
   if (!c) {
     c = document.createElement('canvas');
     c.width = CW; c.height = CH;
     fn(c.getContext('2d'), ev);
-    if (bgCache.size > 6) bgCache.delete(bgCache.keys().next().value);
+    if (bgCache.size > 12) bgCache.delete(bgCache.keys().next().value);
     bgCache.set(key, c);
   }
   ctx.drawImage(c, 0, 0, CW, CH);
@@ -918,8 +980,15 @@ function drawSlot(ctx, frame, img, s, i) {
   ctx.restore();
 }
 
+/** The frame's main color: the one chosen (ev.color), or its original. */
+export function frameColor(frame, ev = {}) {
+  return /^#[0-9a-f]{6}$/i.test(ev.color || '') ? ev.color : (frame.color || K);
+}
+const withColor = (frame, ev) => ({ ...ev, color: frameColor(frame, ev) });
+
 /** All four photos in the frame. */
 export function renderComposite(ctx, photos, frame, ev) {
+  ev = withColor(frame, ev);
   ctx.save();
   drawBg(ctx, frame, ev, false);
   frameSlots(frame).forEach((s, i) => drawSlot(ctx, frame, prep(frame, photos[i]), s, i));
@@ -929,6 +998,7 @@ export function renderComposite(ctx, photos, frame, ev) {
 
 /** One photo, big (used for the GIF frames). */
 export function renderSingle(ctx, img, frame, ev) {
+  ev = withColor(frame, ev);
   ctx.save();
   drawBg(ctx, frame, ev, true);
   drawSlot(ctx, frame, prep(frame, img), frameSingle(frame), -1);
